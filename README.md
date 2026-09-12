@@ -30,6 +30,25 @@ Browser tests start the **production build** on `127.0.0.1:3100`; keep that port
 
 Deploy a Node server behind an HTTPS proxy; static export cannot run the API. Use `npm run build` followed by `npm start`. Build in a separate release directory or stop the old process first: overwriting a running server's `.next` directory can break its asset references. Keep the process alive for useful cache reuse. Caches and concurrency limits are process-local, so use ingress rate limiting and consider a shared cache before scaling to many replicas. Allow at least 60 seconds per server request for bounded queue waits and upstream timeouts.
 
+## Vercel deployment
+
+Production: https://uusimaa-tennis.vercel.app. Source: https://github.com/savonian/uusimaa-tennis (private).
+
+The project uses Node 24, the Stockholm (`arn1`) function region, and a 60-second availability-function limit. No provider secrets are needed. `.vercelignore` excludes local evidence and environment files from CLI uploads; `.vercel/` holds ignored account/project linkage. Process-local caches are not shared between Vercel instances.
+
+After the verification suite passes, commit and push `main`, then run `npx vercel deploy --prod --scope savonian`. Verify the deployment's Git SHA against `git rev-parse origin/main`. Automatic deployments on push additionally require connecting the GitHub account and repository in Vercel.
+
+To verify the deployed service in PowerShell:
+
+```powershell
+$env:BASE_URL = 'https://uusimaa-tennis.vercel.app'
+node scripts/verify-production-api.mjs
+node scripts/verify-product-live.mjs
+npm.cmd run test:e2e
+```
+
+The API check requires live results from every venue and checks the last bookable date and the following date. The product check visits real booking destinations and captures four viewport sizes. Browser tests with `BASE_URL` use the deployed frontend, intercept availability only inside the test browser to exercise failures deterministically, and check real production API validation. They do not simulate an outage in the production backend.
+
 ## Search and booking
 
 - Tapiolan Tennispuisto, Rosegarden, Martinmäen Tenniskeskus, Cherry Arena, Smash Center, Smash Olari, and Esport Center.

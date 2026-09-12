@@ -1,5 +1,6 @@
 import { availability, parseSearch } from "@/lib/availability";
 export const runtime = "nodejs";
+export const maxDuration = 60;
 export async function GET(request: Request) {
   const headers = { "Cache-Control": "no-store" };
   const params = new URL(request.url).searchParams;
