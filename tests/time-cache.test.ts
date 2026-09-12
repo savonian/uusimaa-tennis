@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { helsinkiInstant, helsinkiDate, defaultSearch, addDays, isDate, minutes } from "../lib/time";
-import { RequestCache, concurrencyLimit } from "../lib/cache";
+import { CapacityError, RequestCache, concurrencyLimit } from "../lib/cache";
 import { parseSearch } from "../lib/availability";
 test("Helsinki date boundary and summer/winter offsets", () => {
   assert.equal(helsinkiDate(new Date("2026-09-12T21:30:00Z")), "2026-09-13");
@@ -14,7 +14,7 @@ test("Helsinki date boundary and summer/winter offsets", () => {
   assert.equal(helsinkiInstant("2026-09-12", "24:00"), "2026-09-12T21:00:00.000Z");
 });
 test("default searches stay on today, including late evening; date validation is strict", () => {
-  for (const stamp of ["2026-09-12T04:00Z", "2026-09-12T13:40Z", "2026-09-12T20:55Z"]) {
+  for (const stamp of ["2026-09-12T04:00Z", "2026-09-12T13:40Z", "2026-09-12T18:45Z", "2026-09-12T20:55Z"]) {
     const now = new Date(stamp), s = defaultSearch(now);
     assert.equal(s.date, helsinkiDate(now));
     assert.ok(minutes(s.startTime) < minutes(s.endTime));
@@ -52,4 +52,15 @@ test("concurrency limiter releases permits on both success and failure", async (
   })));
   assert.equal(max, 2);
   assert.equal(results.filter(r => r.status === "fulfilled").length, 7);
+});
+
+test("overloaded queues are bounded, time out, and recover without leaking permits", async () => {
+  const limit = concurrencyLimit(1, 1, 20);
+  let release!: () => void;
+  const active = limit(() => new Promise<void>(resolve => { release = resolve; }));
+  const queued = limit(async () => "should time out");
+  await assert.rejects(limit(async () => "must not run"), CapacityError);
+  await assert.rejects(queued, CapacityError);
+  release(); await active;
+  assert.equal(await limit(async () => "recovered"), "recovered");
 });

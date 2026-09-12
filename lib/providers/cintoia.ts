@@ -1,14 +1,42 @@
-import type { AvailabilityProvider, CourtSlot, Venue, VenueResult } from "../domain";
+import type { AvailabilityProvider, BookingWindow, CourtSlot, Venue, VenueResult } from "../domain";
 import { providerCache, concurrencyLimit } from "../cache";
 import { cintoiaAccounts, cintoiaCategories, cintoiaExcludedResources } from "../venues";
-import { helsinkiInstant } from "../time";
-import { ProviderError, record, text } from "./errors";
+import { addDays, helsinkiDate, helsinkiInstant, isDate } from "../time";
+import { assertBookingDate, ProviderError, record, text } from "./errors";
 import { fetchJson } from "./http";
 
 const run = concurrencyLimit(3);
 const CLOUD = "https://europe-west1-falcon-328a1.cloudfunctions.net/ui-get";
 const STORE = "https://firestore.googleapis.com/v1/projects/falcon-328a1/databases/(default)/documents";
 type Resource = { name: string; sport: string; category: string };
+export function parseCintoiaWindow(raw: unknown, account: string, today = helsinkiDate()): BookingWindow {
+  if (!Array.isArray(raw)) throw new ProviderError("response_changed", "Missing Cintoia calendar configuration");
+  const docs = raw.filter(row => row && typeof row === "object" && "document" in row);
+  if (docs.length !== 1) throw new ProviderError("response_changed", "Expected one public calendar configuration");
+  const fields = record(record(record(docs[0], "config").document, "document").fields, "config.fields");
+  if (text(record(fields.accountkey, "accountkey").stringValue, "accountkey") !== account) throw new ProviderError("response_changed", "Wrong Cintoia account configuration");
+  if (fields.closed && record(fields.closed, "closed").booleanValue !== false) throw new ProviderError("unavailable", "Public calendar is closed");
+  const memberships = fields.onlyMembers && record(record(fields.onlyMembers, "onlyMembers").mapValue, "onlyMembers.mapValue").fields;
+  if (memberships) for (const key of ["memberships", "reservations"]) {
+    const field = record(memberships, "onlyMembers.fields")[key];
+    if (field) {
+      const values = record(record(field, key).arrayValue, `${key}.arrayValue`).values;
+      if (values !== undefined && (!Array.isArray(values) || values.length > 0)) throw new ProviderError("unavailable", "Calendar requires membership");
+    }
+  }
+  const value = fields.daysahead ? record(fields.daysahead, "daysahead").integerValue : "13";
+  if (typeof value !== "string" || !/^\d+$/.test(value) || Number(value) > 366) throw new ProviderError("response_changed", "Invalid booking horizon");
+  // The public UI uses `daysahead || 13` and an inclusive date-picker maximum.
+  const days = Number(value) || 13;
+  const opening = fields.openingdate ? text(record(fields.openingdate, "openingdate").stringValue, "openingdate") : today;
+  if (!isDate(opening)) throw new ProviderError("response_changed", "Invalid calendar opening date");
+  return { firstDate: opening > today ? opening : today, lastDate: addDays(today, days) };
+}
+export function cintoiaCalendarUrl(venue: Venue, category = cintoiaCategories[venue.id]?.[0]): string {
+  const url = new URL(venue.bookingUrl);
+  if (category) url.searchParams.set(["martinmaki", "cherry"].includes(venue.id) ? "_c" : "_rcat", category);
+  return url.href;
+}
 export function parseResources(raw: unknown): Record<string, Resource> {
   const result = record(record(raw, "resources").result, "resources.result");
   const resources: Record<string, Resource> = {};
@@ -16,7 +44,7 @@ export function parseResources(raw: unknown): Record<string, Resource> {
     const r = record(value, "resource");
     resources[id] = { name: text(r.displayName, "displayName"), sport: r.type === "court" && r.sport !== null ? text(r.sport, "sport") : "", category: typeof r.category === "string" ? r.category : "" };
   }
-  if (!Object.keys(resources).length) throw new ProviderError("configuration_error", "No courts configured");
+  if (!Object.keys(resources).length) throw new ProviderError("unavailable", "Public court metadata is temporarily unavailable");
   return resources;
 }
 export function parseIndex(raw: unknown, account: string, date: string): string {
@@ -69,7 +97,7 @@ export function parseSlots(raw: unknown, resources: Record<string, Resource>, ve
         slots.push({ id, provider: "cintoia", venueId: venue.id, venueName: venue.name, courtId, courtName: resource.name,
           start, end, durationMinutes, ...(cost !== undefined ? { price: cost, currency: "EUR" as const } : {}),
           ...(/sisä/i.test(resource.category) ? { indoor: true } : /ulko/i.test(resource.category) ? { indoor: false } : {}),
-          bookingUrl: venue.bookingUrl, fetchedAt });
+          bookingUrl: cintoiaCalendarUrl(venue, resource.category), bookingLinkKind: "calendar", fetchedAt });
       }
     }
   }
@@ -81,16 +109,30 @@ export class CintoiaProvider implements AvailabilityProvider {
     const account = cintoiaAccounts[venue.id];
     if (!account) throw new ProviderError("configuration_error", "Missing Cintoia account");
     return run(async () => {
+      const { value: config } = await providerCache.get(`cintoia:config:${account}`, 300000, () => fetchJson(`${STORE}:runQuery`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ structuredQuery: { from: [{ collectionId: "inits" }], where: { compositeFilter: { op: "AND", filters: [
+          { fieldFilter: { field: { fieldPath: "type" }, op: "EQUAL", value: { stringValue: "webr" } } },
+          { fieldFilter: { field: { fieldPath: "hosts" }, op: "ARRAY_CONTAINS", value: { stringValue: new URL(venue.bookingUrl).hostname } } },
+        ] } } } }),
+      }));
+      const bookingWindow = parseCintoiaWindow(config, account);
+      assertBookingDate(date, bookingWindow);
       const [resourceResult, indexResult] = await Promise.all([
         providerCache.get(`cintoia:resources:${account}`, 3600000, async () => parseResources(await fetchJson(CLOUD, {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ data: { q: "getResources", customerid: account } }),
         }))),
         providerCache.get(`cintoia:index:${account}`, 30000, () => fetchJson(`${STORE}/freeindex/${account}/indexes/public`)),
       ]);
-      const url = parseIndex(indexResult.value, account, date);
+      let url: string;
+      try { url = parseIndex(indexResult.value, account, date); }
+      catch (error) {
+        if (error instanceof ProviderError && error.code === "unsupported_range") throw new ProviderError("unavailable", "Public availability for this date has not been published", bookingWindow);
+        throw error;
+      }
       const { value: raw } = await providerCache.get(`cintoia:blob:${url}`, 30000, () => fetchJson(url));
       const fetchedAt = new Date().toISOString();
-      return { provider: this.id, venueId: venue.id, status: "ok", fetchedAt, slots: parseSlots(raw, resourceResult.value, venue, date, fetchedAt) };
+      return { provider: this.id, venueId: venue.id, status: "ok", fetchedAt, bookingWindow, slots: parseSlots(raw, resourceResult.value, venue, date, fetchedAt) };
     });
   }
 }

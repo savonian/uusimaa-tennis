@@ -1,4 +1,6 @@
 export const TIME_ZONE = "Europe/Helsinki";
+// Product search limit; each provider independently enforces its public window.
+export const SEARCH_DAYS = 30;
 const dayFormat = new Intl.DateTimeFormat("sv-SE", { timeZone: TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" });
 const clockFormat = new Intl.DateTimeFormat("en-GB", { timeZone: TIME_ZONE, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 export const helsinkiDate = (date = new Date()) => dayFormat.format(date);
@@ -33,5 +35,5 @@ export function defaultSearch(now = new Date()) {
   const m = minutes(helsinkiTime(now));
   if (m >= 22 * 60) return { date, startTime: `${String(Math.min(23, Math.floor(m / 60))).padStart(2, "0")}:${m % 60 >= 30 ? "30" : "00"}`, endTime: "24:00" };
   const start = m < 12 * 60 ? Math.max(7 * 60, Math.ceil(m / 30) * 30) : Math.ceil(m / 30) * 30;
-  return { date, startTime: `${String(Math.floor(start / 60)).padStart(2, "0")}:${String(start % 60).padStart(2, "0")}`, endTime: "22:00" };
+  return { date, startTime: `${String(Math.floor(start / 60)).padStart(2, "0")}:${String(start % 60).padStart(2, "0")}`, endTime: start >= 22 * 60 ? "24:00" : "22:00" };
 }

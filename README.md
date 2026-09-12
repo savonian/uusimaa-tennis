@@ -1,36 +1,94 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Kentälle
 
-## Getting Started
+Public tennis availability across seven venues in Uusimaa. Search in Finnish, compare times and published prices, and continue to the venue's own booking service. The app does not sign in, process payments, or reserve courts.
 
-First, run the development server:
+## Run locally
 
-```bash
+Use Node.js 24 LTS and npm. Verified with Node 24.19.0 on Windows; dependencies are pinned in `package-lock.json`.
+
+```sh
+npm ci
+npx playwright install chromium
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000. No API keys or environment file are needed. Availability requires outbound HTTPS to the public sources in [PROVIDERS.md](PROVIDERS.md). In PowerShell with script execution disabled, use `npm.cmd` and `npx.cmd`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Verification and production
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```sh
+npm test
+npm run typecheck
+npm run lint
+npm run build
+npm run test:e2e
+npm audit --omit=dev
+npm start
+```
 
-## Learn More
+Browser tests start the **production build** on `127.0.0.1:3100`; keep that port free and rebuild after code changes. They use sanitized historical provider responses and a frozen browser clock, exercise mobile/desktop interactions, and run axe WCAG scans. They do not contact booking providers. Deterministic tests also cover parser failures, horizon boundaries, DST, prices, aggregation, caching, and queue recovery.
 
-To learn more about Next.js, take a look at the following resources:
+Deploy a Node server behind an HTTPS proxy; static export cannot run the API. Use `npm run build` followed by `npm start`. Build in a separate release directory or stop the old process first: overwriting a running server's `.next` directory can break its asset references. Keep the process alive for useful cache reuse. Caches and concurrency limits are process-local, so use ingress rate limiting and consider a shared cache before scaling to many replicas. Allow at least 60 seconds per server request for bounded queue waits and upstream timeouts.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Search and booking
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- Tapiolan Tennispuisto, Rosegarden, Martinmäen Tenniskeskus, Cherry Arena, Smash Center, Smash Olari, and Esport Center.
+- Date, time, duration, venue selection, and price/time sorting. Shareable URLs retain the search; venue preferences are saved locally in the browser.
+- All times use `Europe/Helsinki`. Search today through 30 days ahead; each provider independently enforces its often shorter public window.
+- Results arrive per venue. Refreshes retain visible slots while checking; failed refreshes remove unconfirmed slots. Past start times disappear automatically.
+- Failed providers and unsupported dates are distinct from a successfully checked empty calendar. Partial Esport results retain only verified court groups.
+- Prices appear only when published for that slot. “Hinta hallilta” means no confirmed public price is available.
+- play.fi links identify a slot and send anonymous visitors to login. Cintoia links request the category, but require selecting date/time again; EVS may retain a returning visitor's saved category. Esport links retain date and court group. Calendar links include handoff instructions; the provider confirms booking and price.
 
-## Deploy on Vercel
+## API
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```text
+GET /api/availability?date=YYYY-MM-DD&startTime=17:00&endTime=21:00&venueIds=tennispuisto,smash
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `date` | Helsinki today | Strict date, today through +30 days inclusive |
+| `startTime` | `00:00` | Earliest slot start, `HH:mm` |
+| `endTime` | `24:00` | Latest slot end, strictly after start time |
+| `venueIds` | All | Comma-separated IDs in `lib/venues.ts`; explicit empty value selects none |
+| `providerIds` | All | `cintoia`, `playfi`, `esport` |
+
+The response includes `slots`, per-venue `providers`, `partial`, `timeZone`, and `updatedAt`. Slots have UTC ISO instants, duration in minutes, optional EUR price in euros, booking URL, and source `fetchedAt`. Statuses can include an inclusive `bookingWindow: { firstDate, lastDate }`. `updatedAt` is response assembly time, not upstream observation time. See [domain types](lib/domain.ts).
+
+Valid searches return HTTP 200 even when providers fail: inspect their individual statuses. Invalid input returns 400; unexpected request failures return a generic 500. API responses use `Cache-Control: no-store`; provider caching is separate. `/api/health` reports process-local diagnostics only in development, returning 404 in production. Structured logs include provider, venue, status, count, elapsed time, and cache status, not personal bookings.
+
+## Live checks
+
+Start a server with network access. These checks make only public read requests and can fail when upstream availability changes. Never replace failed live data with fixtures.
+
+```sh
+node scripts/inspect-horizons.mjs
+npm run test:live:horizons
+npm run test:live -- tennispuisto
+npm run test:live -- rosegarden
+npm run test:live -- martinmaki
+npm run test:live -- cherry
+npm run test:live:html -- smash
+npm run test:live:html -- olari
+npm run test:live:html -- esport
+npm run test:live:html -- esport 4
+node scripts/verify-product-live.mjs
+```
+
+Set `BASE_URL` for a server other than `http://localhost:3000`, and `VERIFY_DATE=YYYY-MM-DD` for a particular day in the visible-calendar scripts. Use tomorrow after today's playing hours; the product verifier defaults to tomorrow. It records unavailable venues as skipped link checks, so inspect its report as well as the exit status. The horizon verifier checks tomorrow, the last offered day, and the next day directly through all adapters and requires every venue to pass.
+
+Screenshots and timestamped evidence go to ignored `.artifacts/`. Debug captures can contain provider-page session details; keep them local. [Sanitized fixtures](tests/fixtures/README.md) are historical test inputs, never availability fallbacks. [Provider documentation](PROVIDERS.md) records observed limits, verification results, and known limitations.
+
+## Structure
+
+- `app/ui/court-finder.tsx`, `app/globals.css`: responsive finder UI.
+- `app/api/`: normalized availability and development diagnostics.
+- `lib/providers/`: public adapters and bounded HTTP transport.
+- `lib/availability.ts`, `lib/cache.ts`, `lib/time.ts`: aggregation, cache, scheduling, and Helsinki time handling.
+- `tests/`: deterministic and production browser tests.
+- `scripts/`: public-calendar inspection and verification.
+
+Read `AGENTS.md` before changing this repository, including its installed Next.js documentation requirement.
+
+The [continuation audit and verification record](VERIFICATION.md) documents the preserved checkpoint, fixes, final checks, and external limitations.

@@ -4,23 +4,27 @@ import { parseResources, parseSlots } from "../../lib/providers/cintoia";
 import { parsePlayFi } from "../../lib/providers/playfi";
 import { parseEsport } from "../../lib/providers/esport";
 import { venues } from "../../lib/venues";
+import AxeBuilder from "@axe-core/playwright";
 const read = (name: string) => readFileSync(`${process.cwd()}/tests/fixtures/${name}`, "utf8");
 const json = (name: string) => JSON.parse(read(name));
 const stamp = "2026-09-12T10:00:00.000Z";
-async function setup(page: Page, mode: "ok" | "failure" | "partial" | "empty" = "ok") {
+async function setup(page: Page, mode: "ok" | "failure" | "partial" | "empty" | "horizon" | "partial-empty" = "ok") {
+  let delay = 0;
   await page.clock.install({ time: new Date(stamp) });
   await page.route("**/api/availability?**", async route => {
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
     const params = new URL(route.request().url()).searchParams;
     const id = params.get("venueIds")!;
     const date = params.get("date")!;
     const venue = venues.find(v => v.id === id)!;
     const name = ["martinmaki", "cherry"].includes(id) ? "evs" : id;
-    let slots = mode === "empty" ? [] : venue.provider === "cintoia" ? parseSlots(json(`${name}-slots.json`), parseResources(json(`${name}-resources.json`)), venue, date, stamp) : venue.provider === "playfi" ? parsePlayFi(read(id === "smash" ? "playfi.html" : "olari.html"), venue, "2026-09-12", stamp) : parseEsport(read("esport4.html"), venue, "2026-09-12", "4", stamp);
-    const status = id === "rosegarden" && mode === "failure" ? "error" : id === "esport" && mode === "partial" ? "partial" : "ok";
+    let slots = mode === "empty" || mode === "partial-empty" ? [] : venue.provider === "cintoia" ? parseSlots(json(`${name}-slots.json`), parseResources(json(`${name}-resources.json`)), venue, date, stamp) : venue.provider === "playfi" ? parsePlayFi(read(id === "smash" ? "playfi.html" : "olari.html"), venue, "2026-09-12", stamp) : parseEsport(read("esport4.html"), venue, "2026-09-12", "4", stamp);
+    const status = id === "rosegarden" && (mode === "failure" || mode === "horizon") ? "error" : id === "esport" && (mode === "partial" || mode === "partial-empty") ? "partial" : "ok";
     if (status === "error") slots = [];
-    await route.fulfill({ json: { slots, providers: [{ venueId: id, provider: venue.provider, status, fetchedAt: status === "error" ? null : stamp, ...(status !== "ok" ? { error: { code: "network_error" } } : {}) }], partial: status !== "ok" } });
+    await route.fulfill({ json: { slots, providers: [{ venueId: id, provider: venue.provider, status, fetchedAt: status === "error" ? null : stamp, ...(status !== "ok" ? { error: { code: mode === "horizon" ? "unsupported_range" : "network_error" } } : {}), ...(mode === "horizon" ? { bookingWindow: { firstDate: "2026-09-12", lastDate: "2026-09-27" } } : {}) }], partial: status !== "ok" } });
   });
-  await page.goto("/?date=2026-09-12&startTime=17:00&endTime=21:00");
+  await page.goto(`/?date=${mode === "horizon" ? "2026-09-28" : "2026-09-12"}&startTime=17:00&endTime=21:00`);
+  return { delayResponses: () => { delay = 600; } };
 }
 test("real-response fixture results, time filters, duration, venue selection and share URL", async ({ page }) => {
   await setup(page);
@@ -68,4 +72,53 @@ test("responsive page has no horizontal overflow and booking links remain access
   const height = await link.evaluate(el => el.getBoundingClientRect().height);
   expect(height).toBeGreaterThanOrEqual(39);
   await page.screenshot({ path: `.artifacts/test-${test.info().project.name}.png`, fullPage: true });
+});
+
+test("booking windows explain availability and offer a supported date", async ({ page }) => {
+  await setup(page, "horizon");
+  const rose = page.getByRole("article", { name: "Rosegarden" });
+  await expect(rose).toContainText("Ei vielä varattavissa");
+  await expect(rose).toContainText("12.9.–27.9.");
+  await expect(rose).not.toContainText("Ei yhteyttä");
+  await rose.getByRole("button", { name: "Näytä 27.9. vuorot" }).click();
+  await expect(page.getByLabel("Päivä", { exact: true })).toHaveValue("2026-09-27");
+});
+
+test("partial empty results never claim a completely checked empty search", async ({ page }) => {
+  await setup(page, "partial-empty");
+  await expect(page.getByRole("heading", { name: "Kaikkia vuoroja ei voitu tarkistaa" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tälle haulle ei löytynyt vuoroa." })).toHaveCount(0);
+});
+
+test("refresh retains visible slots and expansion while checking fresh data", async ({ page }) => {
+  const control = await setup(page);
+  const park = page.getByRole("article", { name: "Tapiolan Tennispuisto" });
+  const expand = park.getByRole("button", { name: /Näytä kaikki/ });
+  await expand.click();
+  const count = await park.locator(".book-button").count();
+  control.delayResponses();
+  const refresh = page.getByRole("button", { name: "Päivitä saatavuus" });
+  await expect(refresh).toBeEnabled();
+  await refresh.click();
+  await expect(refresh).toBeDisabled();
+  await expect(park.locator(".book-button")).toHaveCount(count);
+  await expect(refresh).toBeEnabled();
+  await expect(park.getByRole("button", { name: "Näytä vähemmän" })).toHaveAttribute("aria-expanded", "true");
+});
+
+test("WCAG accessibility checks pass for results and provider failures", async ({ page }) => {
+  await setup(page, "failure");
+  await expect(page.getByRole("button", { name: "Päivitä saatavuus" })).toBeEnabled();
+  const audit = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(audit.violations).toEqual([]);
+  await page.setViewportSize({ width: 320, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("production API rejects invalid input and hides process diagnostics", async ({ request }) => {
+  const response = await request.get("/api/availability?date=2026-02-30");
+  expect(response.status()).toBe(400);
+  expect(response.headers()["cache-control"]).toBe("no-store");
+  expect(response.headers()["x-content-type-options"]).toBe("nosniff");
+  expect((await request.get("/api/health")).status()).toBe(404);
 });

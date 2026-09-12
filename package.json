@@ -7,10 +7,12 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "typecheck": "next typegen && tsc --noEmit",
     "test": "node --import tsx --test tests/*.test.ts",
     "test:e2e": "playwright test",
     "test:live": "node scripts/verify-live.mjs",
-    "test:live:html": "node scripts/verify-html-live.mjs"
+    "test:live:html": "node scripts/verify-html-live.mjs",
+    "test:live:horizons": "node --import tsx scripts/verify-horizons.ts"
   },
   "dependencies": {
     "cheerio": "^1.2.0",
@@ -19,6 +21,7 @@
     "react-dom": "19.2.8"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.13.0",
     "@playwright/test": "^1.63.0",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",

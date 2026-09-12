@@ -1,4 +1,5 @@
 type Entry<T> = { value: T; expires: number };
+export class CapacityError extends Error {}
 // Bounded, process-local TTL cache. Concurrent callers share the same promise.
 export class RequestCache {
   private entries = new Map<string, Entry<unknown>>();
@@ -20,11 +21,22 @@ export class RequestCache {
   }
 }
 export const providerCache = new RequestCache();
-export function concurrencyLimit(max: number) {
+export function concurrencyLimit(max: number, maxQueued = 16, waitMs = 15000) {
   let active = 0;
   const queue: (() => void)[] = [];
   return async function run<T>(fn: () => Promise<T>): Promise<T> {
-    if (active >= max) await new Promise<void>(resolve => queue.push(resolve));
+    if (active >= max) {
+      if (queue.length >= maxQueued) throw new CapacityError("Availability queue is full");
+      await new Promise<void>((resolve, reject) => {
+        const grant = () => { clearTimeout(timer); resolve(); };
+        const timer = setTimeout(() => {
+          const index = queue.indexOf(grant);
+          if (index >= 0) queue.splice(index, 1);
+          reject(new CapacityError("Availability queue timed out"));
+        }, waitMs);
+        queue.push(grant);
+      });
+    }
     else active++;
     try { return await fn(); }
     finally { const next = queue.shift(); if (next) next(); else active--; }

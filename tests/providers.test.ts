@@ -1,5 +1,5 @@
 import { test, mock } from "node:test";
-import { availability } from "../lib/availability";
+import { availability, queryVenue } from "../lib/availability";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { load } from "cheerio";
@@ -70,7 +70,7 @@ for (const id of ["smash", "olari"]) test(`play.fi ${id}: public booking links p
   const slot = slots.find(s => s.courtName === (id === "smash" ? "K4" : "Te2") && s.start === "2026-09-12T15:00:00.000Z");
   assert.equal(slot?.durationMinutes, 60);
   assert.ok(slot?.bookingUrl.includes("create-booking?"));
-  assert.throws(() => parsePlayFi(html, venue(id), "2026-09-13", fetchedAt), { code: "unsupported_range" });
+  assert.throws(() => parsePlayFi(html, venue(id), "2026-09-13", fetchedAt), { code: "response_changed" });
   const $ = load(html);
   $(".s-avail").attr("class", "s-booked").empty();
   assert.deepEqual(parsePlayFi($.html(), venue(id), date, fetchedAt), []);
@@ -129,5 +129,18 @@ test("aggregation preserves real play.fi results when Cintoia fails", async () =
     assert.equal(result.providers.find(v => v.venueId === "smash")?.status, "ok");
     assert.ok(result.slots.length > 0);
     assert.ok(result.slots.every(s => s.venueId === "smash"));
+  } finally { globalThis.fetch = original; mock.timers.reset(); }
+});
+
+test("cached venue windows are refreshed at Helsinki midnight even before TTL expiry", async () => {
+  const original = globalThis.fetch;
+  mock.timers.enable({ apis: ["Date"], now: new Date("2026-09-12T20:59:50Z") });
+  let calls = 0;
+  try {
+    globalThis.fetch = async () => { calls++; return new Response(fixture("olari.html").replaceAll("2026-09-12", "2026-09-13")); };
+    assert.equal((await queryVenue(venue("olari"), "2026-09-13")).status, "ok");
+    mock.timers.tick(11000);
+    assert.equal((await queryVenue(venue("olari"), "2026-09-13")).cache, "miss");
+    assert.equal(calls, 2);
   } finally { globalThis.fetch = original; mock.timers.reset(); }
 });

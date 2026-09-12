@@ -1,4 +1,5 @@
 export type ProviderId = "cintoia" | "playfi" | "esport";
+export type BookingWindow = { firstDate: string; lastDate: string };
 
 export type CourtSlot = {
   id: string;
@@ -15,6 +16,7 @@ export type CourtSlot = {
   surface?: string;
   indoor?: boolean;
   bookingUrl: string;
+  bookingLinkKind?: "slot" | "calendar";
   fetchedAt: string;
 };
 
@@ -34,6 +36,7 @@ export type VenueResult = {
   fetchedAt: string | null;
   error?: { code: FailureCode; message: string };
   cache?: "hit" | "miss" | "stale";
+  bookingWindow?: BookingWindow;
 };
 export interface AvailabilityProvider {
   readonly id: ProviderId;

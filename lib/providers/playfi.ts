@@ -1,9 +1,10 @@
 import { load } from "cheerio";
-import type { AvailabilityProvider, CourtSlot, Venue, VenueResult } from "../domain";
+import type { AvailabilityProvider, BookingWindow, CourtSlot, Venue, VenueResult } from "../domain";
 import { concurrencyLimit } from "../cache";
 import { helsinkiInstant } from "../time";
-import { ProviderError } from "./errors";
+import { assertBookingDate, ProviderError, record } from "./errors";
 import { fetchText } from "./http";
+import { bookingWindow, finnishDate } from "./calendar";
 const run = concurrencyLimit(2);
 const sports: Record<string, string> = { smash: "1", olari: "7" };
 export function playFiCalendarUrl(venueId: string, date: string): string {
@@ -11,10 +12,20 @@ export function playFiCalendarUrl(venueId: string, date: string): string {
   const params = new URLSearchParams({ "BookingCalForm[p_laji]": sports[venueId], "BookingCalForm[p_location]": "1", "BookingCalForm[p_pvm]": date, "BookingCalForm[p_calmode]": "2" });
   return `https://play.fi/smashcenter/booking/booking-calendar?${params}`;
 }
+export function parsePlayFiWindow(html: string): BookingWindow {
+  const $ = load(html);
+  const matches = $("script").toArray().flatMap(el => [...$(el).text().matchAll(/window\.kvDatepicker_\w+\s*=\s*(\{[^;]+\});/g)]);
+  if (matches.length !== 1) throw new ProviderError("response_changed", "Missing public date-picker limits");
+  let config: Record<string, unknown>;
+  try { config = record(JSON.parse(matches[0][1]), "date-picker"); }
+  catch { throw new ProviderError("response_changed", "Invalid public date-picker limits"); }
+  return bookingWindow(finnishDate(config.startDate), finnishDate(config.endDate));
+}
 export function parsePlayFi(html: string, venue: Venue, date: string, fetchedAt: string): CourtSlot[] {
   const $ = load(html);
   if (!$("#form-booking").length || !$(".booking-table table").length) throw new ProviderError("response_changed", "Missing play.fi calendar");
-  if ($("#bookingcalform-p_pvm").val() !== date) throw new ProviderError("unsupported_range", "Booking calendar did not return the requested date");
+  assertBookingDate(date, parsePlayFiWindow(html));
+  if ($("#bookingcalform-p_pvm").val() !== date) throw new ProviderError("response_changed", "Booking calendar did not return the requested date");
   if ($("#bookingcalform-p_laji").val() !== sports[venue.id]) throw new ProviderError("response_changed", "Wrong play.fi venue calendar");
   const slots: CourtSlot[] = [];
   const seen = new Set<string>();
@@ -38,7 +49,7 @@ export function parsePlayFi(html: string, venue: Venue, date: string, fetchedAt:
     const id = `${venue.id}:${courtId}:${start}:${durationMinutes}`;
     if (seen.has(id)) return;
     seen.add(id);
-    slots.push({ id, provider: "playfi", venueId: venue.id, venueName: venue.name, courtId, courtName, start, end, durationMinutes, bookingUrl: url.href, fetchedAt });
+    slots.push({ id, provider: "playfi", venueId: venue.id, venueName: venue.name, courtId, courtName, start, end, durationMinutes, indoor: !courtName.startsWith("U"), bookingUrl: url.href, bookingLinkKind: "slot", fetchedAt });
   });
   // An empty result requires a recognizable table with explicit booked/closed cells.
   if (!slots.length && !$(".booking-table td.s-booked, .booking-table td.s-not-avail").length) throw new ProviderError("response_changed", "Unrecognized empty calendar");
@@ -50,7 +61,7 @@ export class PlayFiProvider implements AvailabilityProvider {
     return run(async () => {
       const html = await fetchText(playFiCalendarUrl(venue.id, date));
       const fetchedAt = new Date().toISOString();
-      return { venueId: venue.id, provider: this.id, status: "ok", fetchedAt, slots: parsePlayFi(html, venue, date, fetchedAt) };
+      return { venueId: venue.id, provider: this.id, status: "ok", fetchedAt, bookingWindow: parsePlayFiWindow(html), slots: parsePlayFi(html, venue, date, fetchedAt) };
     });
   }
 }

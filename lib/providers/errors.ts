@@ -1,6 +1,9 @@
-import type { FailureCode } from "../domain";
+import type { BookingWindow, FailureCode } from "../domain";
 export class ProviderError extends Error {
-  constructor(public code: FailureCode, message: string) { super(message); }
+  constructor(public code: FailureCode, message: string, public bookingWindow?: BookingWindow) { super(message); }
+}
+export function assertBookingDate(date: string, window: BookingWindow) {
+  if (date < window.firstDate || date > window.lastDate) throw new ProviderError("unsupported_range", "Date is outside the public booking calendar", window);
 }
 export function record(value: unknown, label: string): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new ProviderError("response_changed", `${label}: expected object`);

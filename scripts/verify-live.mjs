@@ -2,10 +2,12 @@ import { chromium } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const id = process.argv[2] || 'tennispuisto';
+const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
+const date = process.env.VERIFY_DATE || new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Helsinki' }).format(new Date());
 const configurations = {
   tennispuisto: ['https://tennispuisto.cintoia.com/', 'Sisätennis', 'Sisätennis'],
   rosegarden: ['https://rosegarden.cintoia.com/', 'Tennis', 'Tennis '],
-  martinmaki: ['https://evs.feel.cintoia.com/?_rcat=tennis%20martinm%C3%A4ki', 'Martinmäki', 'Martinmäki '],
+  martinmaki: ['https://evs.feel.cintoia.com/?_c=tennis%20martinm%C3%A4ki', 'Martinmäki', 'Martinmäki '],
   cherry: ['https://evs.feel.cintoia.com/', 'Cherry Arena', 'Cherry '],
 };
 if (!configurations[id]) throw new Error('Unknown venue');
@@ -15,11 +17,12 @@ const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ locale: 'fi-FI', timezoneId: 'Europe/Helsinki' });
   const loaded = page.waitForResponse(r => r.url().includes('falconft.s3.') && r.status() === 200);
+  await page.context().addCookies([{ name: 'selectedDay', value: date, url, secure: true, sameSite: 'Lax' }]);
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   await loaded;
   await page.getByText(category, { exact: true }).first().waitFor();
   if (id === 'martinmaki') await page.getByText('Martinmäki', { exact: true }).first().click();
-  const api = await fetch(`http://localhost:3000/api/availability?venueIds=${id}`).then(r => r.json());
+  const api = await fetch(`${baseUrl}/api/availability?venueIds=${id}&date=${date}`).then(r => r.json());
   assert.equal(api.providers[0].status, 'ok', JSON.stringify(api.providers));
   const candidates = api.slots.filter(s => s.courtName.startsWith(prefix) && s.durationMinutes === 60);
   assert.ok(candidates.length > 0, 'No live one-hour slots to validate; inspect manually');
@@ -30,7 +33,7 @@ try {
   const visible = await page.locator('body').innerText();
   console.log(visible.slice(0, 10000));
   assert.ok(visible.includes(chosen.courtName));
-  const expandedText = visible.slice(visible.indexOf(` ${time}\n`));
+  const expandedText = visible.slice(visible.indexOf(time + '\n'));
   const courtText = expandedText.slice(expandedText.indexOf(chosen.courtName + '\n'));
   assert.ok(courtText.startsWith(chosen.courtName + '\n1 h\n'), 'One-hour duration not found for selected court');
   if (chosen.price !== undefined) assert.ok(courtText.startsWith(`${chosen.courtName}\n1 h\n${new Intl.NumberFormat('fi-FI').format(chosen.price)} €`), 'API price not found for selected court and duration');

@@ -4,14 +4,15 @@ import assert from 'node:assert/strict';
 const id = process.argv[2];
 const esportGroup = process.argv[3] === '4' ? '4' : '3';
 if (!['smash', 'olari', 'esport'].includes(id)) throw new Error('Choose smash, olari or esport');
-const date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Helsinki' }).format(new Date());
+const date = process.env.VERIFY_DATE || new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Helsinki' }).format(new Date());
+const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
 const url = id === 'esport' ? `https://varaus.esportcenter.fi/varaus/index.php?func=mod_rc_v2&pageId=${esportGroup}&cdate=${date.split('-').reverse().join('.')}` : `https://play.fi/smashcenter/booking/booking-calendar?BookingCalForm%5Bp_laji%5D=${id === 'olari' ? 7 : 1}&BookingCalForm%5Bp_pvm%5D=${date}`;
 await mkdir('.artifacts', { recursive: true });
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ locale: 'fi-FI', timezoneId: 'Europe/Helsinki', viewport: { width: 1280, height: 960 } });
   await page.goto(url, { waitUntil: 'networkidle' });
-  const data = await fetch(`http://localhost:3000/api/availability?venueIds=${id}&date=${date}`).then(r => r.json());
+  const data = await fetch(`${baseUrl}/api/availability?venueIds=${id}&date=${date}`).then(r => r.json());
   assert.equal(data.providers[0].status, 'ok', JSON.stringify(data.providers));
   let checked;
   if (id !== 'esport') {

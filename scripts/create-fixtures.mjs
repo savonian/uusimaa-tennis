@@ -16,9 +16,13 @@ for (const venue of ['playfi', 'olari', 'esport', 'esport4']) {
   const $ = load(await readFile(`.artifacts/${venue}.html`, 'utf8'));
   let html;
   if (venue.startsWith('esport')) {
-    html = '<form name="filter_form">' + $('input[name=pageId][checked]').prop('outerHTML') + '<select name="cdate">' + $('select[name=cdate] option[selected]').prop('outerHTML') + '</select></form>' + $('#cal_table').prop('outerHTML');
+    html = '<form name="filter_form">' + $('input[name=pageId][checked]').prop('outerHTML') + $('select[name=cdate]').prop('outerHTML') + '</form>' + $('#cal_table').prop('outerHTML');
   } else {
     html = '<form id="form-booking">' + ['p_laji', 'p_pvm'].map(id => $('#bookingcalform-' + id).prop('outerHTML')).join('') + '</form>' + $('.booking-table').prop('outerHTML');
+    const picker = $('script').toArray().map(el => $(el).text()).join('\n').match(/window\.kvDatepicker_\w+\s*=\s*(\{[^;]+\});/);
+    if (!picker) throw new Error('Missing public date-picker configuration');
+    const { startDate, endDate } = JSON.parse(picker[1]);
+    html += '<script>window.kvDatepicker_fixture = ' + JSON.stringify({ startDate, endDate }) + ';</script>';
   }
   await writeFile(`tests/fixtures/${venue}.html`, html + '\n');
 }

@@ -8,7 +8,10 @@ export async function fetchText(url: string, init?: RequestInit): Promise<string
   } catch { throw new ProviderError("network_error", "The booking service could not be reached"); }
   if (response.status === 429) throw new ProviderError("rate_limited", "The booking service asked us to wait");
   if (!response.ok) throw new ProviderError(response.status === 404 ? "response_changed" : "unavailable", `Booking service returned HTTP ${response.status}`);
-  if (Number(response.headers.get("content-length")) > 4_000_000) throw new ProviderError("response_changed", "Response exceeds size limit");
+  if (Number(response.headers.get("content-length")) > 4_000_000) {
+    await response.body?.cancel();
+    throw new ProviderError("response_changed", "Response exceeds size limit");
+  }
   const reader = response.body?.getReader();
   if (!reader) throw new ProviderError("parser_error", "Missing response body");
   const chunks: Uint8Array[] = [];
