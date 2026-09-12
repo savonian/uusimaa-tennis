@@ -1,0 +1,76 @@
+{
+  "result": {
+    "5Ra03Ttkl7dwXwbMuzgJ": {
+      "displayName": "Sisätennis4",
+      "sport": "Tennis",
+      "type": "court",
+      "category": "sisätennis"
+    },
+    "DzivpwDAs5L6e8GOXUIF": {
+      "displayName": "Sisätennis3",
+      "sport": "Tennis",
+      "type": "court",
+      "category": "sisätennis"
+    },
+    "HMC1t3gofjjIcQ9e4vLK": {
+      "displayName": "Harjoituskenttä",
+      "sport": "Tennis",
+      "type": "court",
+      "category": "ulkotennis"
+    },
+    "HmmuJ3LhcMBh7aBWLk9x": {
+      "displayName": "Ulkokenttä1",
+      "sport": "Tennis",
+      "type": "court",
+      "category": "ulkotennis"
+    },
+    "Nr7QxIRJ8dXNjrqF4rnM": {
+      "displayName": "Sisätennis6",
+      "sport": "Tennis",
+      "type": "court",
+      "category": "sisätennis"
+    },
+    "SzB1Ey9PJ95Uys6sf0Cc": {
+      "displayName": "Ulkotennis3",
+      "sport": "Tennis",
+      "type": "court",
+      "category": "ulkotennis"
+    },
+    "YlzE0bJQTlRCpZWPikl6": {
+      "displayName": "Ulkotennis2",
+      "sport": "Tennis",
+      "type": "court",
+      "category": "ulkotennis"
+    },
+    "loqQpjKkFe7lIGNdtEKE": {
+      "displayName": "Sisätennis2",
+      "sport": "Tennis",
+      "type": "court",
+      "category": "sisätennis"
+    },
+    "mnmCahccY5O6DKVfxgWa": {
+      "displayName": "Sisätennis1",
+      "sport": "Tennis",
+      "type": "court",
+      "category": "sisätennis"
+    },
+    "pyfoRaAZi7c800pBgtR2": {
+      "displayName": "Ulkotennis4",
+      "sport": "Tennis",
+      "type": "court",
+      "category": "ulkotennis"
+    },
+    "rvP7cwWqGGVMZO8M22TF": {
+      "displayName": "Sisätennis7",
+      "sport": "Tennis",
+      "type": "court",
+      "category": "sisätennis"
+    },
+    "uSqQ7xTv9JHsxE7CFlfn": {
+      "displayName": "Sisätennis5",
+      "sport": "Tennis",
+      "type": "court",
+      "category": "sisätennis"
+    }
+  }
+}
