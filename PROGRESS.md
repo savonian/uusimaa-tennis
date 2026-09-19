@@ -1,77 +1,74 @@
-# Progress — hosted-staging readiness follow-up (2026-09-19)
+# Progress — hosted staging pilot (2026-09-19)
 
-Branch: `codex/persistent-watches`. Auto-booking remains disabled. Recurring scheduling remains absent and the database worker pause defaults to `true`.
+Branch: `codex/persistent-watches`. Auto-booking is disabled. No provider login, reservation write, payment action, production deployment or production database change was made.
 
-## Preflight result and missing owner setup
+## Hosted staging identity
 
-Authenticated Vercel CLI access works. The local link resolves to `savonian/uusimaa-tennis` (`prj_RTK…yhWV`), which repository documentation identifies as production. Its two visible deployments are both Production and the project has zero environment variables. It was not modified. No separately identified staging Vercel project/deployment exists, so there is no staging commit or staging deployment identity to report.
+- Application source commit: `f923b40d46e7023287169c246e39239985adb6c2`.
+- Vercel project: `savonian/kenttalle-alerts-staging` (`prj_xNZhUgpzwKBs4bvLGnneb89N9HsG`), Hobby plan, Git integration disconnected.
+- Deployment: `dpl_5fcHhmRF4thbyHCeV7r5PSuDtcL7`, immutable URL `https://kenttalle-alerts-staging-fnvds7sbh-savonian.vercel.app`, stable test URL `https://kenttalle-alerts-staging.vercel.app`.
+- Supabase project: `kenttalle-alerts-staging`, ref `kitqbhgsidphcuyxwmho`, Free plan, West EU. The watch migration is applied only there.
+- Telegram bot: `@KenttalleAlertsStagingBot`; its webhook targets only the staging deployment.
+- The existing `savonian/uusimaa-tennis` Vercel project was identified as production and was not modified.
 
-No Supabase CLI/link/project reference or required Supabase credentials are configured locally. No Telegram bot identity/token and no SMTP configuration are available. The only detected local environment-file key is an existing Vercel OIDC token; its value was not read or printed.
+The staging project uses manually managed Vercel deployments. Environment changes were followed by an explicit redeploy; they were not treated as changing an existing deployment. Server keys, bot credentials, webhook secrets, worker credentials, sessions and one-time link values remain outside Git and this document.
 
-Account-owner setup still required, once:
+## Pilot state
 
-- Identify a distinct staging Vercel project/domain with Git auto-deploy disconnected; configure the nine variable names in [docs/WATCHES.md](docs/WATCHES.md) for that target. If protected, create staging-only **Deployment Protection → Protection Bypass for Automation** for Telegram.
-- Identify a non-production Supabase project ref; provide CLI access through the local secret store, configure **Authentication → Providers → Email**, **Email Templates → Magic Link** with `{{ .Token }}`, and **SMTP Settings** (or authorize the two test addresses under built-in staging SMTP limits).
-- Identify a staging Telegram bot and configure its webhook only after the staging deployment exists. Keep its complete webhook URL, bot token and webhook secret out of logs and conversation.
-- Make two staging test email identities and one private staging Telegram chat available to the operator. No credentials or OTPs should be pasted into chat.
+The private pilot is **active**. Supabase Cron job `kenttalle-watch-worker` is active on `* * * * *`; pg_net calls the authenticated staging worker. The worker processes one venue/date scope per invocation. The database control reports `paused: false` and enforces a maximum of seven distinct active scopes. This does not promise one-minute checks per watch: seven active scopes have an ideal full sweep of seven minutes before provider runtime, backoff and scheduler delay.
 
-Repository work that can then be completed without further design choices: dry-run/link the exact staging Supabase ref, apply the migration, manually deploy the committed branch to the explicitly named staging target, keep the worker paused, and execute the hosted verification matrix below.
+The owner account currently has one watch: Tapiolan Tennispuisto, 2026-09-20, 08:30–09:30 Europe/Helsinki, 60 continuous minutes, maximum €40 total, notify-existing enabled. The real provider observation produced three distinct court alerts. The site truthfully states that courts are not reserved.
 
-## Readiness changes completed locally
+## Verification evidence
 
-- Added a database-backed worker pause gate, default paused, plus authenticated operator status/pause endpoint. New claims stop immediately without relying on a Vercel environment edit; an already leased invocation can finish.
-- Enforced a transactional seven-scope pilot limit on watch creation and resume. Direct table updates remain unavailable to authenticated users; ownership-preserving pause/resume uses a security-definer RPC.
-- Persisted per-watch/per-scope attempt, success, provider-error and stale status. The UI now shows waiting for first success, each broad-watch scope's last successful check, stale/error coverage, Telegram not linked, paused and expired states, and once-per-slot-per-watch-lifetime semantics.
-- Kept one venue/date scope per invocation and verified oldest-due rotation. Provider failures persist exponential backoff of 60, 120, 240 … 3,600 seconds.
-- Delivery now processes at most 20 events per invocation in bounded batches of four. Its configurable evidence window defaults to 180 seconds (bounded 60–300); stale pending events are cancelled. Telegram ambiguous outcomes remain `unknown`, never blindly retried.
-- Reviewed every table grant, RLS policy and function execution grant. Only `create_watch` and owner-checked `set_watch_paused` are executable by `authenticated`; all worker/link-consumption/control functions are service-role only. Direct validation bypasses, cross-owner mutations, anonymous access and privileged RPC calls are covered in embedded-Postgres tests.
-- Added sanitized Telegram webhook diagnostics containing only update ID and outcome, never message text, chat ID, linking token or headers.
-- Corrected Vercel documentation: environment edits affect new deployments only. Added tested database-stop behavior, pg_cron stop queries, protection-bypass handling and minimal pilot operations to [docs/WATCHES.md](docs/WATCHES.md).
+Local checks completed before deployment: **37/37** unit and embedded-Postgres tests, lint, TypeScript/type generation, production build, and **24/24** production-build browser tests. Deterministic capacity simulations used 1, 7 and 49 distinct scopes and did not load-test providers.
 
-## Capacity and latency evidence
+| Hosted check | Result and evidence |
+| --- | --- |
+| Real email sign-in | **Passed.** The owner used Supabase's delivered one-time magic link. The UI also accepts a code when a configured template supplies one. |
+| Session renewal | **Passed with hosted disposable-user fixture.** Access and refresh tokens were issued and refreshed against staging Auth. |
+| Two-user ownership isolation | **Passed with hosted fixture.** The second user could not read or pause the first user's watch; direct owner-ID insertion was rejected. Fixtures were deleted. |
+| Privileged worker functions | **Passed.** A normal authenticated user could not call `claim_watch_work`; exposed table grants, RLS and function execution grants were checked. |
+| Telegram linking | **Passed live** for the owner. **Hosted fixtures passed** single use, expiry rejection, replay rejection and unlinking. Tokens were not logged. |
+| Webhook | **Passed.** Public staging access works; missing and wrong Telegram secrets returned 401, the configured secret returned 200, and diagnostics contain only update ID/outcome. |
+| Live read-only availability and delivery | **Passed.** Cintoia returned a fresh Tennispuisto match. The manual hosted worker completed in about 2.5 seconds and sent three distinct court alerts with venue, court, local date/time, duration, observed total price, check time, provider link and not-reserved notice. |
+| Notification deduplication | **Passed.** A forced second live-provider cycle sent 0 messages. The first two unpaused Cron calls also returned HTTP 200, `checked`, `sent: 0`. |
+| Freshness UI | **Passed.** The watch moved from waiting/0-of-1 coverage to current/1-of-1 and displayed the per-scope successful check at 19:07:01 Europe/Helsinki. Telegram-unlinked, paused, expired, stale and provider-error states are covered by deterministic UI/model tests. |
+| Pause/delete | **Passed with hosted owner fixture.** Cross-owner pause failed; owner pause and delete succeeded. The database pause returned `paused` to a manual worker request. |
+| Overlap and recovery | **Passed with hosted database fixture.** Two simultaneous claims produced one claim and one busy result; an expired lease was reclaimed; release allowed the next claim. |
+| Failure/disappearance/reappearance/uncertain send | **Passed in deterministic local fixtures only.** These were not manufactured against the live provider and are not claimed as live verification. |
+| Scheduler without operator PC | **Passed.** Cron recorded successful runs at 16:07 and 16:08 UTC; pg_net recorded HTTP 200 without timeout/error, and the database recorded a fresh successful observation about one second after the 16:07 minute boundary. |
 
-Deterministic database simulations claim exactly one unique oldest-due scope per invocation for 1, 7 and 49 scopes. At an ideal one-minute external trigger, excluding provider runtime and scheduler delay:
+No fixture result is represented as live-provider verification. The only live provider activity was bounded read-only availability retrieval; no booking endpoint was called.
 
-| Scopes | Full cycle | Oldest successful observation when sweep completes |
+## Capacity and delivery limits
+
+| Distinct scopes | Ideal full sweep | Oldest observation when sweep completes |
 | ---: | ---: | ---: |
 | 1 | 1 minute | 0 minutes |
 | 7 (enforced pilot maximum) | 7 minutes | 6 minutes |
 | 49 (simulation only) | 49 minutes | 48 minutes |
 
-The delivery model can consider a single burst of up to 80 events over four one-minute invocations before 180-second evidence ages out. A sustained backlog above 20 events per invocation can starve and expire older alerts; the pilot must monitor queue age and counts. The product does not promise one-minute per-watch checks. UI coverage is labelled stale after 15 minutes, allowing conservative headroom over the ideal seven-scope sweep.
+Provider runtime and backoff add to these figures. The UI marks coverage stale after 15 minutes. Delivery considers at most 20 events per invocation in batches of four. With the 180-second evidence window, one isolated burst of up to 80 events can be considered over four minute triggers; a sustained larger backlog can starve and expire older pending alerts. Ambiguous Telegram outcomes become `unknown` and are not automatically resent.
 
-## Verification matrix
+Each exact provider/venue/court/start/end slot is notified at most once for the entire lifetime of one watch, even if it disappears and later reappears. Different courts at the same time are distinct alerts.
 
-Local results: **37/37** unit and embedded-Postgres tests passed; lint, TypeScript/type generation and the production build passed; **24/24** mobile/desktop production-build browser tests passed, including the preserved finder accessibility/search cases and unauthenticated worker/control/webhook rejection. No live provider request was used for capacity tests.
+## Minimal operator checklist
 
-Hosted staging checks:
+Start or resume:
 
-| Check | Result |
-| --- | --- |
-| Exact staging commit and sanitized deployment identity | **Not run — no staging target exists** |
-| Migration against identified staging Supabase | **Not run — no staging project/credentials** |
-| Email OTP and session renewal | **Not run** |
-| Two-user hosted Auth/PostgREST isolation | **Not run** |
-| Privileged function denial for normal users | **Not run** (passed in embedded Postgres) |
-| Telegram link/expiry/replay/unlink | **Not run** (expiry/replay/ownership passed locally) |
-| Protected webhook reachability/auth/sanitized diagnostics | **Not run** |
-| Live read-only match and positive Telegram delivery | **Not run** |
-| Repeated worker deduplication | **Not run** (passed locally) |
-| Pause/delete/stale evidence | **Not run** (passed locally) |
-| Overlap and lease recovery | **Not run** (passed locally) |
-| Fixture disappearance/reappearance/failure/uncertain send | **Not run hosted** (deterministic local cases pass) |
+1. Confirm the deployment above is Ready, `WATCH_WORKER_ENABLED=true`, the Cron job is active once, and the active-scope total is at most seven.
+2. Confirm the Telegram webhook identity and the database control state.
+3. POST `{ "paused": false }` to the authenticated `/api/watches/worker/control` endpoint. Watch pg_net HTTP results, provider health, oldest scope success and pending/unknown/failed delivery counts.
 
-No fixture result is represented as live-provider verification. No deployment, database mutation, webhook registration, scheduler activation, paid provisioning, provider login or reservation action occurred.
+Stop:
 
-## Minimal pilot operator checklist
+1. POST `{ "paused": true }` to `/api/watches/worker/control`. This blocks the next database claim immediately; a worker that already owns the lease may finish its current provider request and claimed deliveries.
+2. Inspect and remove the exact staging job: `select jobid, jobname, schedule, active from cron.job where jobname='kenttalle-watch-worker';` then `select cron.unschedule(jobid) from cron.job where jobname='kenttalle-watch-worker';` and verify it is absent.
+3. Set `WATCH_WORKER_ENABLED=false` in the staging Vercel project and redeploy. This is a defense for subsequent deployments, not the immediate stop control.
 
-Start only after the hosted matrix passes and recurring scheduling receives separate approval:
+## Remaining limits
 
-1. Verify the exact staging project, deployment Git SHA and non-production Supabase ref; verify `WATCH_WORKER_ENABLED=true` belongs to that deployment.
-2. Confirm database control is paused and no `kenttalle-watch-worker` cron job exists. Create one narrow notify-existing watch for one venue/date and link the staging bot.
-3. Unpause through authenticated `/api/watches/worker/control`; execute one manual authenticated worker request. Confirm fresh scope status, one alert and no duplicate after a repeated call.
-4. Only after separate approval, install one scheduler and monitor provider health, oldest due scope, pending-event age and unknown/failed delivery attempts.
-
-Stop: set the database control to paused first, remove the scheduler job and verify it is absent, then set `WATCH_WORKER_ENABLED=false` for the next staging deployment. A currently leased invocation may finish. See exact commands and caveats in [docs/WATCHES.md](docs/WATCHES.md).
-
-The single external blocker is the absence of explicitly identified and configured staging Vercel, Supabase, Telegram and email resources.
+- Supabase's default SMTP is being used for this private staging test and only supports authorized organization addresses. Public pilot enrollment needs an owner-approved custom SMTP provider; none was provisioned or paid for.
+- Live provider failure and Telegram uncertain-send conditions remain fixture-tested rather than deliberately induced in external systems.
+- Auto-booking remains dry-run/interface work only and globally disabled. No provider authentication or reservation creation was attempted.

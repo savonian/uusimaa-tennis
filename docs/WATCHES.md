@@ -5,13 +5,13 @@ Existing search remains anonymous and needs no keys. Watches require Supabase Au
 ## Setup in a development/staging environment
 
 1. Use Node 24 and `npm ci`. Apply `supabase/migrations/202609190001_watches.sql` to your chosen Supabase development database with the SQL editor or Supabase CLI migrations. Do not point a test command at production.
-2. Configure Supabase email Auth with an appropriate SMTP sender. Change the email OTP template to display `{{ .Token }}`. The watch page uses `signInWithOtp` and `verifyOtp`; sessions renew through supabase-js. Configure Auth abuse/rate limits and, if needed, a CAPTCHA integration before public rollout. Do not enable anonymous Auth for watches.
+2. Configure Supabase email Auth. `signInWithOtp` sends a magic link with the default template; the watch page also accepts an email code when a custom template supplies `{{ .Token }}`. New free projects using Supabase's default SMTP cannot customize the template and can send only to authorized organization addresses, which is suitable for the private pilot. Configure custom SMTP, Auth abuse/rate limits and, if needed, CAPTCHA before public enrollment. Do not enable anonymous Auth for watches.
 3. Set these environment variables in the server's secret store (or ignored `.env.local` for development):
 
 | Variable | Purpose |
 | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL; public, baked into client build |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public legacy anon API key; RLS enforces access |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public publishable or legacy anon API key; RLS enforces access |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server only; never use a NEXT_PUBLIC prefix |
 | `TELEGRAM_BOT_TOKEN` | Server only, BotFather token |
 | `TELEGRAM_BOT_USERNAME` | Bot username without `@` |
@@ -56,7 +56,7 @@ select cron.schedule('kenttalle-watch-worker', '* * * * *', $job$
     headers := jsonb_build_object('Content-Type','application/json','Authorization',
       'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name='watch_worker_secret')),
     body := '{}'::jsonb,
-    timeout_milliseconds := 60000
+    timeout_milliseconds := 50000
   );
 $job$);
 -- Stop: select cron.unschedule('kenttalle-watch-worker');
@@ -66,7 +66,7 @@ An external scheduler can instead send that authenticated POST once per minute. 
 
 ### Starting and stopping a pilot
 
-The migration starts with the database worker pause set to `true`. After a staging deployment has `WATCH_WORKER_ENABLED=true`, an operator can use the worker secret to POST `{ "paused": false }` to `/api/watches/worker/control`. Confirm its authenticated GET reports `paused: false`; only then may a separately approved scheduler be installed. The conservative pilot allows at most seven distinct active venue/date scopes across all unexpired watches.
+The migration starts with the database worker pause set to `true`. After a staging deployment has `WATCH_WORKER_ENABLED=true`, install and verify at most one approved scheduler while the database remains paused. Then use the worker secret to POST `{ "paused": false }` to `/api/watches/worker/control` and confirm its authenticated GET reports `paused: false`. The conservative pilot allows at most seven distinct active venue/date scopes across all unexpired watches.
 
 Stop in this order:
 
@@ -81,7 +81,7 @@ select jobid, jobname, active from cron.job where jobname='kenttalle-watch-worke
 
 3. For the next staging deployment, set `WATCH_WORKER_ENABLED=false` and redeploy. This defense does not alter an existing deployment. Rotate the worker secret if it may have been exposed.
 
-The database pause/claim behavior and lease recovery are executed in embedded Postgres tests. `cron.unschedule` cannot be executed locally because pg_cron is not installed; it must be verified against the explicitly named staging project after scheduler approval. Scheduling remains absent by default.
+The database pause/claim behavior and lease recovery are executed in embedded Postgres tests. `cron.unschedule` cannot be executed locally because pg_cron is not installed; verify it against the explicitly named staging project. Scheduling remains absent from migrations and builds. Current hosted-pilot state and evidence belong in [PROGRESS.md](../PROGRESS.md).
 
 ## Bounds and semantics
 
@@ -111,7 +111,7 @@ Provider runtime, backoff and scheduler delay add to these figures. A provider f
 
 `npm test` includes embedded Postgres (PGlite) executing the actual migration, RLS under separate roles, claim fencing, single-use linking, deduplication and crash recovery. Auth helper functions/users are test stand-ins; this does not test hosted Supabase Auth, PostgREST or pg_net. Matching/delivery/dry-run tests use deterministic data. Existing provider fixtures remain read-only historical inputs.
 
-Run `npm run typecheck`, `npm run lint`, `npm run build`, `npm run test:e2e`. Browser tests use the production build and include mobile navigation and unauthorized endpoint checks. Before external activation, verify with two real **staging** Auth users, a staging bot/webhook, hosted RLS/PostgREST RPCs, manual worker calls, kill/restart recovery and the external scheduler. No such staging integration is claimed here.
+Run `npm run typecheck`, `npm run lint`, `npm run build`, `npm run test:e2e`. Browser tests use the production build and include mobile navigation and unauthorized endpoint checks. Before external activation, verify with two **staging** Auth identities, a staging bot/webhook, hosted RLS/PostgREST RPCs, manual worker calls, kill/restart recovery and the external scheduler. This operations guide is environment-neutral; [PROGRESS.md](../PROGRESS.md) records the dated hosted evidence for the dedicated staging pilot.
 
 Retention: delete obsolete watches through the owner UI to cascade observations/events/attempts. Operators should periodically remove expired link rows and scopes without remaining watch interest (snapshots/baselines cascade). No automatic cleanup schedule is installed. Set a retention policy before rollout. Keep request bodies, Authorization headers, Telegram token URLs, link tokens and Supabase sessions out of logs and monitoring captures.
 
