@@ -66,7 +66,7 @@ An external scheduler can instead send that authenticated POST once per minute. 
 
 ### Starting and stopping a pilot
 
-The migration starts with the database worker pause set to `true`. After a staging deployment has `WATCH_WORKER_ENABLED=true`, install and verify at most one approved scheduler while the database remains paused. Then use the worker secret to POST `{ "paused": false }` to `/api/watches/worker/control` and confirm its authenticated GET reports `paused: false`. The conservative pilot allows at most seven distinct active venue/date scopes across all unexpired watches.
+The migration starts with the database worker pause set to `true`. After a staging deployment has `WATCH_WORKER_ENABLED=true`, install and verify at most one approved scheduler while the database remains paused. Set a failsafe deadline with an authenticated POST such as `{ "stopAt": "2026-09-21T06:00:00Z" }`, then POST `{ "paused": false }`. Confirm the authenticated GET reports `paused: false`, the intended `stop_at`, and a `pilot_scope_limit` of seven. The deadline must be in the next seven days. Once reached, the database pauses itself before issuing another claim; a claim already in flight can finish.
 
 Stop in this order:
 
@@ -81,11 +81,14 @@ select jobid, jobname, active from cron.job where jobname='kenttalle-watch-worke
 
 3. For the next staging deployment, set `WATCH_WORKER_ENABLED=false` and redeploy. This defense does not alter an existing deployment. Rotate the worker secret if it may have been exposed.
 
+To resume later, POST a new future `stopAt` before setting `paused` to `false`. Passing `{ "stopAt": null }` removes the deadline and should be limited to attended maintenance, not an unattended pilot.
+
 The database pause/claim behavior and lease recovery are executed in embedded Postgres tests. `cron.unschedule` cannot be executed locally because pg_cron is not installed; verify it against the explicitly named staging project. Scheduling remains absent from migrations and builds. Current hosted-pilot state and evidence belong in [PROGRESS.md](../PROGRESS.md).
 
 ## Bounds and semantics
 
 - Ten stored watches per user, 200 globally, up to seven dates and seven venues per watch, at most +30 days, and seven distinct active venue/date scopes across the pilot. Creation and resume enforce the scope cap transactionally. Delete expired watches to reclaim capacity. Specs are immutable; pause/resume or delete and recreate. These limits are enforced at the DB boundary.
+- Public availability requests also have a best-effort, process-local budget of 42 provider scopes per client per minute. This complements the bounded provider cache, in-flight reuse and concurrency queue; it is not a distributed firewall. The seven-scope watch-pilot cap and database lease are the hard worker bounds.
 - One globally leased invocation, one full venue/date scope per run, at most 200 matching watches in one transaction and 20 delivery candidates. Scopes rotate oldest-due first. The scope includes the complete day and all provider court groups, so court/time/duration filters share a snapshot. Provider identity follows the fixed venue registry. Shared Cintoia account fetches still reuse adapter cache keys.
 - The global lease lasts 180 seconds, longer than the 60-second hosting execution limit. RPCs fence writes by token; duplicate invocations return busy. After a crashed invocation, the next claimant marks interrupted sends unknown. Self-hosted deployments must enforce a 60-second hard job deadline as well, not just an HTTP proxy timeout.
 - Existing 30-second availability cache, metadata/config TTLs, request body bounds, queue limits, 12-second upstream timeouts and provider concurrency remain unchanged. One persistent provider-health row backs off failures exponentially from one minute to one hour. The latest scope snapshot is persisted for diagnosis; only a complete fresh result establishes observations. Process-local search caches/limits are still not globally shared with independent search replicas. Rate-limit public search at ingress; obtain provider limits before scaling.

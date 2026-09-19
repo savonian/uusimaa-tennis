@@ -14,6 +14,7 @@ test('real embedded Postgres: migration, RLS, claims, baselines, outbox dedup, T
  grant usage on schema public,auth to anon,authenticated,service_role;
  insert into auth.users values('00000000-0000-0000-0000-000000000001'),('00000000-0000-0000-0000-000000000002');`);
  await pg.exec(readFileSync(new URL('../supabase/migrations/202609190001_watches.sql',import.meta.url),'utf8'));
+ await pg.exec(readFileSync(new URL('../supabase/migrations/202609190002_pilot_failsafe.sql',import.meta.url),'utf8'));
  const date=addDays(helsinkiDate(),1);
  const spec={venueIds:['tennispuisto'],courtIds:[],firstDate:date,lastDate:date,startTime:'17:00',endTime:'21:00',durationMinutes:60,maxTotalPrice:null,expiresAt:helsinkiInstant(date,'24:00'),notifyExisting:false,notifications:true};
  const user=async(id:string)=>{await pg.exec(`reset role; set role authenticated; set request.jwt.claim.sub='${id}';`);};
@@ -34,13 +35,17 @@ test('real embedded Postgres: migration, RLS, claims, baselines, outbox dedup, T
  assert.equal((await pg.query<{ok:boolean}>('select set_watch_paused($1,false) ok',['00000000-0000-0000-0000-000000000001'])).rows[0].ok,false);
  await assert.rejects(pg.query('select * from telegram_links'));
  assert.equal((await pg.query<{allowed:boolean}>("select has_function_privilege('authenticated','public.create_watch(jsonb)','execute') allowed")).rows[0].allowed,true);
- for(const signature of ['public.claim_watch_work()','public.record_watch_matches(uuid,text,uuid,jsonb)','public.record_watch_batch(uuid,text,jsonb,text,text,timestamptz)','public.claim_delivery(uuid,uuid,timestamptz)','public.consume_telegram_link(text,text)','public.set_watch_worker_paused(boolean)'])
+ for(const signature of ['public.claim_watch_work()','public.record_watch_matches(uuid,text,uuid,jsonb)','public.record_watch_batch(uuid,text,jsonb,text,text,timestamptz)','public.claim_delivery(uuid,uuid,timestamptz)','public.consume_telegram_link(text,text)','public.set_watch_worker_paused(boolean)','public.set_watch_worker_stop_at(timestamp with time zone)'])
   assert.equal((await pg.query<{allowed:boolean}>("select has_function_privilege('authenticated',$1,'execute') allowed",[signature])).rows[0].allowed,false);
  await user(owner);
  await assert.rejects(pg.query("update watches set owner_id='00000000-0000-0000-0000-000000000002'"));
  await assert.rejects(pg.query('select create_watch($1::jsonb)',[JSON.stringify({...spec,venueIds:['evil']})]));
  await pg.exec('reset role; set role service_role;');
  assert.equal((await pg.query<{work:{status:string}}>('select claim_watch_work() work')).rows[0].work.status,'paused');
+ await pg.query("update watch_control set paused=false,stop_at=now()-interval '1 second'");
+ assert.equal((await pg.query<{work:{status:string}}>('select claim_watch_work() work')).rows[0].work.status,'paused');
+ assert.equal((await pg.query<{paused:boolean}>('select paused from watch_control')).rows[0].paused,true);
+ await pg.query('select set_watch_worker_stop_at(null)');
  await pg.query('select set_watch_worker_paused(false)');
  const a=(await pg.query<{work:{token:string;scope:{key:string}}}>('select claim_watch_work() work')).rows[0].work;
  assert.ok(a.token); assert.equal((await pg.query<{work:unknown}>('select claim_watch_work() work')).rows[0].work,null);
@@ -93,6 +98,7 @@ test('database queue claims exactly one scope and rotates 1, 7 and 49 distinct s
  try {
   await pg.exec(`create role anon; create role authenticated; create role service_role bypassrls; create schema auth; create table auth.users(id uuid primary key); create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$; create function auth.jwt() returns jsonb language sql stable as $$ select '{}'::jsonb $$; grant usage on schema public,auth to anon,authenticated,service_role; insert into auth.users values('00000000-0000-0000-0000-000000000009');`);
   await pg.exec(readFileSync(new URL('../supabase/migrations/202609190001_watches.sql',import.meta.url),'utf8'));
+  await pg.exec(readFileSync(new URL('../supabase/migrations/202609190002_pilot_failsafe.sql',import.meta.url),'utf8'));
   await pg.exec('set role service_role;'); await pg.query('select set_watch_worker_paused(false)');
   for(const count of [1,7,49]) {
    await pg.exec('delete from watches; delete from watch_scopes;');
