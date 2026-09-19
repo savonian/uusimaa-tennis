@@ -1,6 +1,6 @@
 # Kentälle
 
-Public tennis availability across seven venues in Uusimaa. Search in Finnish, compare times and published prices, and continue to the venue's own booking service. The app does not sign in, process payments, or reserve courts.
+Public tennis availability across seven venues in Uusimaa. Search in Finnish, compare times and published prices, and continue to the venue's own booking service. Optional authenticated availability watches send Telegram alerts; the app does not process payments or reserve courts. See [watch setup and scheduling](docs/WATCHES.md) and the [disabled-booking feasibility audit](docs/CINTOIA-BOOKING-FEASIBILITY.md).
 
 ## Run locally
 

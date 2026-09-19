@@ -122,6 +122,7 @@ export default function CourtFinder() {
     <header className="site-header"><Link className="wordmark" href="/" aria-label="Kentälle etusivu"><span className="court-mark" aria-hidden="true"><i /></span>Kentälle<span className="brand-dot">.</span></Link><span className="region">TENNIS / UUSIMAA</span><button className="share-button" onClick={async () => { try { if (navigator.share) { await navigator.share({ title: "Kentälle — vapaat tenniskentät", url: window.location.href }); } else { await navigator.clipboard.writeText(window.location.href); setShareMessage("Hakusi linkki on kopioitu."); } } catch (error) { if (!(error instanceof DOMException && error.name === "AbortError")) setShareMessage("Kopioi hakusi linkki selaimen osoiteriviltä."); } }}>Jaa haku <Arrow /></button></header>
     <main className="page-shell">
       <p className="share-feedback" role="status">{shareMessage}</p>
+      <p className="watch-search"><Link href={search ? `/watches?${new URLSearchParams({ ...search, venueIds: selected.join(','), duration: String(duration || 60) })}` : '/watches'}>Seuraa tätä hakua / Watch this search →</Link></p>
       <section className="intro"><p className="eyebrow">VÄHEMMÄN ETSIMISTÄ. ENEMMÄN PELIÄ.</p><h1>Missä tänään pelataan?</h1><p>Vapaat tenniskentät, yhdessä paikassa.</p></section>
       <div className="workspace"><aside className="filters" aria-label="Rajaa hakua"><div className="search-controls">
         <div className="filter-title"><h2>Milloin pelataan?</h2><span aria-hidden="true">↘</span></div>
