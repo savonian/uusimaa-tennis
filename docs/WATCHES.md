@@ -1,11 +1,11 @@
 # Persistent availability watches (local implementation)
 
-Existing search remains anonymous and needs no keys. Watches require Supabase Auth/Postgres and Telegram. Nothing in this branch provisions infrastructure, enables schedules, deploys, or reserves a court.
+Existing search remains anonymous and needs no keys. Watches use Telegram OpenID Connect through Supabase Auth; Telegram is both the identity provider and notification channel. Postgres RLS still owns every watch by its Supabase user ID. Nothing reserves a court.
 
 ## Setup in a development/staging environment
 
 1. Use Node 24 and `npm ci`. Apply `supabase/migrations/202609190001_watches.sql` to your chosen Supabase development database with the SQL editor or Supabase CLI migrations. Do not point a test command at production.
-2. Configure Supabase email Auth. `signInWithOtp` sends a magic link with the default template; the watch page also accepts an email code when a custom template supplies `{{ .Token }}`. New free projects using Supabase's default SMTP cannot customize the template and can send only to authorized organization addresses, which is suitable for the private pilot. Configure custom SMTP, Auth abuse/rate limits and, if needed, CAPTCHA before public enrollment. Do not enable anonymous Auth for watches.
+2. Configure a Supabase custom OIDC provider named `custom:telegram`: issuer `https://oauth.telegram.org`, scopes `openid`, `profile` and `telegram:bot_access`, PKCE enabled, and `email_optional=true`. Register the Supabase callback URL shown by the provider in BotFather's Login Widget settings. Allow only the intended application origin and callback. Do not request phone access. Do not enable anonymous Auth for watches.
 3. Set these environment variables in the server's secret store (or ignored `.env.local` for development):
 
 | Variable | Purpose |
@@ -30,8 +30,8 @@ Account owner actions:
 
 - Vercel: create or identify a distinct staging project under **Project Settings → General**, and provide its project name/ID and staging domain. Keep **Project Settings → Git → Connected Git Repository** disconnected (or automatic deployments disabled). Under **Project Settings → Environment Variables**, add the nine names above for Preview/Development or the explicitly chosen staging environment; do not expose server-only values to the client.
 - Vercel: under **Project Settings → Deployment Protection → Protection Bypass for Automation**, create a staging-only bypass secret if the staging deployment is protected. Telegram cannot add Vercel's bypass header, so its webhook URL must use Vercel's `x-vercel-protection-bypass` query parameter. Treat that complete webhook URL as a secret and never print or log it. Do not change protection on the production project.
-- Supabase: identify a non-production project reference. In **Project Settings → API**, obtain the project URL, publishable/anon key and service-role key for the staging project. In **Authentication → Providers → Email**, enable email OTP. In **Authentication → Email Templates → Magic Link**, include `{{ .Token }}`. In **Authentication → SMTP Settings**, either configure Host, Port, Username, Password, Sender email and Sender name, or restrict staging OTP tests to organization-team addresses under Supabase's built-in SMTP limits.
-- Telegram: identify a staging bot username/token created in BotFather. After staging deployment, register its webhook with `allowed_updates=["message"]`, the staging endpoint (and protection bypass query only if required), and `secret_token` matching `TELEGRAM_WEBHOOK_SECRET`.
+- Supabase: identify the intended project reference. In **Project Settings → API**, obtain the project URL, publishable/anon key and service-role key. In **Authentication → Providers**, configure `custom:telegram` using the BotFather Login Widget client ID and secret. In **Authentication → URL Configuration**, set the one public application origin and `/watches` redirect.
+- Telegram: identify the application bot in BotFather. Configure its Login Widget/OIDC allowed URLs for the one application origin and Supabase callback. After deployment, register its webhook with `allowed_updates=["message"]`, the application `/api/telegram/webhook` endpoint, and `secret_token` matching `TELEGRAM_WEBHOOK_SECRET`.
 - Local secret store: make `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD` available only if the operator will use the Supabase CLI. Do not commit `.env*`, CLI linkage, tokens, OTPs or webhook URLs.
 
 Repository/operator actions once those identities exist:
@@ -41,7 +41,7 @@ Repository/operator actions once those identities exist:
 - Keep the database worker pause set to `true` and recurring scheduling absent while hosted Auth, RLS, webhook, linking and manual-worker tests run.
 
 4. Register a Telegram webhook to your **staging** HTTPS `/api/telegram/webhook`, passing `secret_token` equal to `TELEGRAM_WEBHOOK_SECRET`, and `allowed_updates: ["message"]` to Telegram's `setWebhook` method. Perform this separately with a secrets-aware operator tool; never paste the bot-token URL into shell history, logs or screenshots. This repository does not register a webhook automatically.
-5. Sign in at `/watches`, create a Telegram linking URL, open it in your private Telegram chat and press Start. Return and refresh. Only a SHA-256 digest of the 256-bit linking token is stored; it expires after ten minutes and is consumed transactionally. Generating another link invalidates the old one. Unlinking removes both pending links and the account mapping.
+5. Sign in at `/watches` with Telegram and approve bot access. Supabase validates Telegram's signed OIDC response and issues the application session. The server maps only the verified `custom:telegram` identity's numeric provider ID to the notification destination; editable user metadata is not trusted for this mapping.
 6. Create a short test watch. With the worker explicitly enabled in staging, POST `/api/watches/worker` using `Authorization: Bearer <WATCH_WORKER_SECRET>`. Inspect `watch_health`, `notification_events` and `delivery_attempts`. No secrets belong in these records. A public calendar match is not a reservation or guaranteed final price.
 
 ## External scheduling, opt-in only

@@ -14,7 +14,7 @@ export async function userDb(request: Request) {
   const client = db(token);
   const { data, error } = await client.auth.getUser(token);
   if (error || !data.user || data.user.is_anonymous) throw new Error('Sign in required');
-  return { client, owner: data.user.id };
+  return { client, owner: data.user.id, user: data.user };
 }
 export function secretMatches(actual: string | null, expected: string | undefined) {
   if (!actual || !expected || expected.length < 32) return false;
