@@ -1,11 +1,11 @@
 # Persistent availability watches (local implementation)
 
-Existing search remains anonymous and needs no keys. Watches use Telegram's signed web-login payload; Telegram is both the identity proof and notification channel. The server verifies the signature and five-minute age, rejects replay in Postgres, then creates a renewable Supabase session. Postgres RLS owns every watch by its Supabase user ID. Nothing reserves a court.
+Existing search remains anonymous and needs no keys. Watches use a private Telegram bot deep link for both identity proof and notification permission. The server creates a random ten-minute token, stores only its SHA-256 digest, and completes it only when Telegram delivers the matching private `/start` command through the authenticated webhook. The browser exchanges it once for a renewable Supabase session. Postgres RLS owns every watch by its Supabase user ID. Nothing reserves a court.
 
 ## Setup in a development/staging environment
 
-1. Use Node 24 and `npm ci`. Apply the committed Supabase migrations, including `202609210001_telegram_login_nonces.sql`, to the chosen non-production database. Do not point a test command at production.
-2. In BotFather, set the bot's Login Widget domain to the exact application hostname. The widget requests permission for that bot to send messages; it does not request a phone number or email address. Keep Supabase anonymous Auth disabled for watches.
+1. Use Node 24 and `npm ci`. Apply all committed Supabase migrations, including `202609210002_telegram_bot_login.sql`, to the chosen non-production database. Do not point a test command at production.
+2. Configure the Telegram webhook before testing sign-in. The bot deep link does not ask for a phone number, email address or password. Keep Supabase anonymous Auth disabled for watches.
 3. Set these environment variables in the server's secret store (or ignored `.env.local` for development):
 
 | Variable | Purpose |
@@ -31,7 +31,7 @@ Account owner actions:
 - Vercel: create or identify a distinct staging project under **Project Settings → General**, and provide its project name/ID and staging domain. Keep **Project Settings → Git → Connected Git Repository** disconnected (or automatic deployments disabled). Under **Project Settings → Environment Variables**, add the nine names above for Preview/Development or the explicitly chosen staging environment; do not expose server-only values to the client.
 - Vercel: under **Project Settings → Deployment Protection → Protection Bypass for Automation**, create a staging-only bypass secret if the staging deployment is protected. Telegram cannot add Vercel's bypass header, so its webhook URL must use Vercel's `x-vercel-protection-bypass` query parameter. Treat that complete webhook URL as a secret and never print or log it. Do not change protection on the production project.
 - Supabase: identify the intended project reference. In **Project Settings → API**, obtain the project URL, publishable/anon key and service-role key. Keep email delivery out of the Telegram login path; the server uses an internal, non-deliverable identity solely to obtain a Supabase session after Telegram verification.
-- Telegram: identify the application bot in BotFather and configure its **Login Widget → Domain** as the one application hostname. After deployment, register its webhook with `allowed_updates=["message"]`, the application `/api/telegram/webhook` endpoint, and `secret_token` matching `TELEGRAM_WEBHOOK_SECRET`.
+- Telegram: identify the application bot in BotFather. After deployment, register its webhook with `allowed_updates=["message"]`, the application `/api/telegram/webhook` endpoint, and `secret_token` matching `TELEGRAM_WEBHOOK_SECRET`.
 - Local secret store: make `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD` available only if the operator will use the Supabase CLI. Do not commit `.env*`, CLI linkage, tokens, OTPs or webhook URLs.
 
 Repository/operator actions once those identities exist:
@@ -41,7 +41,7 @@ Repository/operator actions once those identities exist:
 - Keep the database worker pause set to `true` and recurring scheduling absent while hosted Auth, RLS, webhook, linking and manual-worker tests run.
 
 4. Register a Telegram webhook to your **staging** HTTPS `/api/telegram/webhook`, passing `secret_token` equal to `TELEGRAM_WEBHOOK_SECRET`, and `allowed_updates: ["message"]` to Telegram's `setWebhook` method. Perform this separately with a secrets-aware operator tool; never paste the bot-token URL into shell history, logs or screenshots. This repository does not register a webhook automatically.
-5. Sign in at `/watches` with Telegram and approve bot access. The server validates Telegram's HMAC signature and timestamp, consumes the signed payload once, creates the Supabase session, and maps the verified numeric Telegram ID to the notification destination. Display names and usernames are never used for authorization.
+5. Sign in at `/watches`, open the named bot, and press **Start**. The authenticated webhook binds the single-use, expiring token to the numeric private chat ID; the browser then consumes the token and creates the Supabase session. The raw token is never stored in Postgres. Display names and usernames are never used for authorization.
 6. Create a short test watch. With the worker explicitly enabled in staging, POST `/api/watches/worker` using `Authorization: Bearer <WATCH_WORKER_SECRET>`. Inspect `watch_health`, `notification_events` and `delivery_attempts`. No secrets belong in these records. A public calendar match is not a reservation or guaranteed final price.
 
 ## External scheduling, opt-in only
