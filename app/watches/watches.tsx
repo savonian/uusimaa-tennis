@@ -7,7 +7,9 @@ import { venues } from '@/lib/venues';
 import { helsinkiDate, helsinkiInstant, isDate, addDays } from '@/lib/time';
 import { coverageState, expectedWatchScopes, validateWatch, type Watch, type WatchScopeStatus, type WatchSpec } from '@/lib/watches/model';
 
-export default function Watches() {
+type TelegramLoginData = { id: number; first_name?: string; last_name?: string; username?: string; photo_url?: string; auth_date: number; hash: string };
+
+export default function Watches({ botUsername }: { botUsername: string }) {
   const [now, setNow] = useState(0);
   const [client, setClient] = useState<SupabaseClient>();
   const [token, setToken] = useState('');
@@ -27,6 +29,34 @@ export default function Watches() {
     const { data } = c.auth.onAuthStateChange((_event, session) => setToken(session?.access_token || ''));
     return () => data.subscription.unsubscribe();
   }, []);
+  useEffect(() => {
+    if (!client || !botUsername || token) return;
+    const host = document.getElementById('telegram-login');
+    if (!host) return;
+    const callback = async (telegram: TelegramLoginData) => {
+      await action(async () => {
+        const r = await fetch('/api/auth/telegram', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(telegram) });
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.error || 'Telegram-kirjautuminen epäonnistui');
+        const { error } = await client.auth.setSession({ access_token: data.accessToken, refresh_token: data.refreshToken });
+        if (error) throw error;
+      });
+    };
+    const globalWindow = window as typeof window & { onTelegramAuth?: (user: TelegramLoginData) => void };
+    globalWindow.onTelegramAuth = user => void callback(user);
+    host.replaceChildren();
+    const script = document.createElement('script');
+    script.async = true;
+    script.src = 'https://telegram.org/js/telegram-widget.js?22';
+    script.setAttribute('data-telegram-login', botUsername);
+    script.setAttribute('data-size', 'large');
+    script.setAttribute('data-radius', '10');
+    script.setAttribute('data-userpic', 'false');
+    script.setAttribute('data-request-access', 'write');
+    script.setAttribute('data-onauth', 'onTelegramAuth(user)');
+    host.appendChild(script);
+    return () => { delete globalWindow.onTelegramAuth; host.replaceChildren(); };
+  }, [client, botUsername, token]);
   async function api(path = '', method = 'GET', body?: unknown) {
     const r = await fetch(`/api/watches${path}`, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
     const data = await r.json(); if (!r.ok) throw new Error(data.error || 'Pyyntö epäonnistui'); return data;
@@ -41,7 +71,7 @@ export default function Watches() {
   const scopeLabel = (scope: string) => { const [venueId, date] = scope.split(':'); return `${venues.find(v => v.id === venueId)?.name || venueId}, ${date}`; };
   const scopeState = (item?: WatchScopeStatus) => coverageState(item,now,staleAfterSeconds) === 'error' ? `Tarkistusongelma${item!.error_code ? ` (${item!.error_code})` : ''}; viimeisin onnistuminen ${item!.last_success_at ? new Date(item!.last_success_at).toLocaleString('fi-FI',{timeZone:'Europe/Helsinki'}) : 'puuttuu'}` : coverageState(item,now,staleAfterSeconds) === 'stale' ? `Kattavuus vanhentunut; viimeisin onnistuminen ${new Date(item!.last_success_at!).toLocaleString('fi-FI',{timeZone:'Europe/Helsinki'})}` : coverageState(item,now,staleAfterSeconds) === 'waiting' ? 'Odottaa ensimmäistä onnistunutta tarkistusta.' : `Viimeisin onnistunut tarkistus ${new Date(item!.last_success_at!).toLocaleString('fi-FI',{timeZone:'Europe/Helsinki'})}`;
   return <main className="watches-page"><Link href="/">← Takaisin kenttähakuun</Link><h1>Hakuvahdit</h1><p className="watch-lead">Valitse aika kerran. Saat Telegramiin viestin, kun sopiva vuoro löytyy. Hakuvahti ei varaa kenttää puolestasi.</p><ol className="watch-steps"><li>Jatka Telegramilla</li><li>Tallenna hakuvahti</li></ol><p role="status" className="watch-status">{message}</p>
-    {!token ? <section><h2>1. Jatka Telegramilla</h2><p>Telegram tunnistaa sinut ja toimittaa ilmoitukset. Sähköpostia tai salasanaa ei tarvita.</p><button className="telegram-login" disabled={!client || busy} onClick={() => void action(async () => { const redirectTo = `${location.origin}/watches${location.search}`; const { error } = await client!.auth.signInWithOAuth({ provider: 'custom:telegram', options: { redirectTo } }); if (error) throw error; })}>Jatka Telegramilla</button></section> : <><div className="watch-actions"><button disabled={busy} onClick={() => void action(async () => { await client!.auth.signOut(); setLinked(false); })}>Kirjaudu ulos</button><button disabled={busy} onClick={() => void action(refresh)}>Päivitä</button></div>
+    {!token ? <section><h2>1. Jatka Telegramilla</h2><p>Telegram tunnistaa sinut ja toimittaa ilmoitukset. Sähköpostia tai salasanaa ei tarvita.</p>{!botUsername ? <p>Telegram-kirjautumista ei ole vielä määritetty.</p> : <div id="telegram-login" aria-busy={busy} />}</section> : <><div className="watch-actions"><button disabled={busy} onClick={() => void action(async () => { await client!.auth.signOut(); setLinked(false); })}>Kirjaudu ulos</button><button disabled={busy} onClick={() => void action(refresh)}>Päivitä</button></div>
     <section><h2>Telegram</h2><p>{linked ? 'Telegram on yhdistetty. Ilmoitukset voivat tulla perille.' : 'Telegram-yhteyttä ei voitu vahvistaa. Kirjaudu ulos ja hyväksy botin viestit kirjautuessasi uudelleen.'}</p></section>    {spec && <form onSubmit={e => { e.preventDefault(); void action(async () => { await api('','POST',validateWatch(spec)); await refresh(); setMessage('Hakuvahti on tallennettu. Voit jättää sivun kiinni — tarkistukset jatkuvat automaattisesti.'); }); }}><h2>2. Tallenna hakuvahti</h2>
     <fieldset><legend>Hallit</legend>{venues.map(v => <label className="watch-check" key={v.id}><input type="checkbox" checked={spec.venueIds.includes(v.id)} onChange={e => { update({ venueIds: e.target.checked ? [...spec.venueIds,v.id] : spec.venueIds.filter(id => id !== v.id), courtIds: [] }); setCourts([]); }} />{v.name}</label>)}</fieldset>
     <div className="watch-grid"><label>Ensimmäinen päivä<input type="date" required value={spec.firstDate} onChange={e => update({ firstDate:e.target.value,lastDate:e.target.value,expiresAt: e.target.value ? helsinkiInstant(e.target.value,'24:00') : '' })}/></label><label>Viimeinen päivä (enintään 7 päivää)<input type="date" required value={spec.lastDate} onChange={e => update({lastDate:e.target.value})}/></label>
