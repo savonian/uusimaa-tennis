@@ -15,6 +15,7 @@ test('real embedded Postgres: migration, RLS, claims, baselines, outbox dedup, T
  insert into auth.users values('00000000-0000-0000-0000-000000000001'),('00000000-0000-0000-0000-000000000002');`);
  await pg.exec(readFileSync(new URL('../supabase/migrations/202609190001_watches.sql',import.meta.url),'utf8'));
  await pg.exec(readFileSync(new URL('../supabase/migrations/202609190002_pilot_failsafe.sql',import.meta.url),'utf8'));
+ await pg.exec(readFileSync(new URL('../supabase/migrations/202609210002_telegram_bot_login.sql',import.meta.url),'utf8'));
  const date=addDays(helsinkiDate(),1);
  const spec={venueIds:['tennispuisto'],courtIds:[],firstDate:date,lastDate:date,startTime:'17:00',endTime:'21:00',durationMinutes:60,maxTotalPrice:null,expiresAt:helsinkiInstant(date,'24:00'),notifyExisting:false,notifications:true};
  const user=async(id:string)=>{await pg.exec(`reset role; set role authenticated; set request.jwt.claim.sub='${id}';`);};
@@ -34,8 +35,9 @@ test('real embedded Postgres: migration, RLS, claims, baselines, outbox dedup, T
  await assert.rejects(pg.query('select set_watch_worker_paused(false)'));
  assert.equal((await pg.query<{ok:boolean}>('select set_watch_paused($1,false) ok',['00000000-0000-0000-0000-000000000001'])).rows[0].ok,false);
  await assert.rejects(pg.query('select * from telegram_links'));
+ await assert.rejects(pg.query('select * from telegram_bot_logins'));
  assert.equal((await pg.query<{allowed:boolean}>("select has_function_privilege('authenticated','public.create_watch(jsonb)','execute') allowed")).rows[0].allowed,true);
- for(const signature of ['public.claim_watch_work()','public.record_watch_matches(uuid,text,uuid,jsonb)','public.record_watch_batch(uuid,text,jsonb,text,text,timestamptz)','public.claim_delivery(uuid,uuid,timestamptz)','public.consume_telegram_link(text,text)','public.set_watch_worker_paused(boolean)','public.set_watch_worker_stop_at(timestamp with time zone)'])
+ for(const signature of ['public.claim_watch_work()','public.record_watch_matches(uuid,text,uuid,jsonb)','public.record_watch_batch(uuid,text,jsonb,text,text,timestamptz)','public.claim_delivery(uuid,uuid,timestamptz)','public.consume_telegram_link(text,text)','public.complete_telegram_bot_login(text,text)','public.set_watch_worker_paused(boolean)','public.set_watch_worker_stop_at(timestamp with time zone)'])
   assert.equal((await pg.query<{allowed:boolean}>("select has_function_privilege('authenticated',$1,'execute') allowed",[signature])).rows[0].allowed,false);
  await user(owner);
  await assert.rejects(pg.query("update watches set owner_id='00000000-0000-0000-0000-000000000002'"));
@@ -64,6 +66,12 @@ test('real embedded Postgres: migration, RLS, claims, baselines, outbox dedup, T
  assert.equal((await pg.query<{ok:boolean}>("select consume_telegram_link('digest','123') ok")).rows[0].ok,false);
  await pg.query('insert into telegram_links values($1,$2,now()-interval \'1 minute\')',[owner,'expired']);
  assert.equal((await pg.query<{ok:boolean}>("select consume_telegram_link('expired','123') ok")).rows[0].ok,false);
+ await pg.query("insert into telegram_bot_logins(digest,expires_at) values(repeat('a',64),now()+interval '10 minutes')");
+ assert.equal((await pg.query<{ok:boolean}>("select complete_telegram_bot_login(repeat('a',64),'123') ok")).rows[0].ok,true);
+ assert.equal((await pg.query<{ok:boolean}>("select complete_telegram_bot_login(repeat('a',64),'456') ok")).rows[0].ok,false);
+ assert.equal((await pg.query<{chat_id:string}>("select chat_id from telegram_bot_logins where digest=repeat('a',64)")).rows[0].chat_id,'123');
+ await pg.query("insert into telegram_bot_logins(digest,expires_at) values(repeat('b',64),now()-interval '1 minute')");
+ assert.equal((await pg.query<{ok:boolean}>("select complete_telegram_bot_login(repeat('b',64),'123') ok")).rows[0].ok,false);
  const delivery=(await pg.query<{d:unknown}>('select claim_delivery($1,$2,now()-interval \'3 minutes\') d',[a.token,event])).rows[0].d;
  assert.ok(delivery); assert.equal((await pg.query<{d:unknown}>('select claim_delivery($1,$2,now()-interval \'3 minutes\') d',[a.token,event])).rows[0].d,null);
  assert.equal((await pg.query('select * from delivery_attempts')).rows.length,1);
