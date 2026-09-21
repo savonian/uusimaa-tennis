@@ -8,6 +8,11 @@ import { helsinkiDate, helsinkiInstant, isDate, addDays } from '@/lib/time';
 import { coverageState, expectedWatchScopes, validateWatch, type Watch, type WatchScopeStatus, type WatchSpec } from '@/lib/watches/model';
 
 type TelegramBotLogin = { token: string; botUrl: string; expiresAt: string };
+async function readJson(r: Response) {
+  const text = await r.text();
+  if (!text) throw new Error('Palvelin ei vastannut. Yritä uudelleen.');
+  try { return JSON.parse(text); } catch { throw new Error('Palvelimen vastaus oli virheellinen. Yritä uudelleen.'); }
+}
 
 export default function Watches({ botUsername }: { botUsername: string }) {
   const [now, setNow] = useState(0);
@@ -38,7 +43,7 @@ export default function Watches({ botUsername }: { botUsername: string }) {
     const poll = async () => {
       try {
         const r = await fetch('/api/auth/telegram', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: telegramLogin.token }) });
-        const data = await r.json();
+        const data = await readJson(r);
         if (r.status === 202) { if (!stopped) timer = setTimeout(poll, 2000); return; }
         if (!r.ok) throw new Error(data.error || 'Telegram-kirjautuminen epäonnistui');
         const { error } = await client.auth.setSession({ access_token: data.accessToken, refresh_token: data.refreshToken });
@@ -53,14 +58,14 @@ export default function Watches({ botUsername }: { botUsername: string }) {
   }, [client, telegramLogin, token]);
   async function api(path = '', method = 'GET', body?: unknown) {
     const r = await fetch(`/api/watches${path}`, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
-    const data = await r.json(); if (!r.ok) throw new Error(data.error || 'Pyyntö epäonnistui'); return data;
+    const data = await readJson(r); if (!r.ok) throw new Error(data.error || 'Pyyntö epäonnistui'); return data;
   }
   async function refresh() { setNow(Date.now()); const telegram = await api('/telegram','POST'); setLinked(telegram.linked); const watches = await api(); setList(watches.watches); setCoverage(watches.coverage); setStaleAfterSeconds(watches.staleAfterSeconds); const r = await client?.from('notification_events').select('id,state,created_at').order('created_at',{ascending:false}).limit(20); if (r?.data) setEvents(r.data); }
   async function action(fn: () => Promise<void>) { setBusy(true); setMessage(''); try { await fn(); } catch(e) { setMessage(e instanceof Error ? e.message : 'Pyyntö epäonnistui'); } finally { setBusy(false); } }
   async function startTelegramLogin() {
     await action(async () => {
       const r = await fetch('/api/auth/telegram', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'start' }) });
-      const data = await r.json(); if (!r.ok) throw new Error(data.error || 'Telegram-kirjautuminen epäonnistui');
+      const data = await readJson(r); if (!r.ok) throw new Error(data.error || 'Telegram-kirjautuminen epäonnistui');
       const login = data as TelegramBotLogin; sessionStorage.setItem('kenttalle-telegram-login', JSON.stringify(login)); setTelegramLogin(login);
       location.assign(login.botUrl);
     });

@@ -7,8 +7,8 @@ import { verifyTelegramLogin } from '@/lib/watches/telegram-login';
 export async function POST(request: Request) {
   try {
     const input = await request.json();
-    if (input?.action === 'start') return startBotLogin(request);
-    if (typeof input?.token === 'string') return exchangeBotLogin(input.token);
+    if (input?.action === 'start') return await startBotLogin(request);
+    if (typeof input?.token === 'string') return await exchangeBotLogin(input.token);
     const telegram = verifyTelegramLogin(input, env('TELEGRAM_BOT_TOKEN'));
     return createSession(telegram.id, telegram.name, telegram.username, telegram.digest, new Date((telegram.authDate + 300) * 1000));
   } catch {
@@ -58,7 +58,14 @@ async function createSession(id: string, name?: string, username?: string, nonce
       if (nonceError) throw new Error('Telegram login was already used');
     }
 
-    const email = `telegram-${id}@auth.kenttalle.invalid`;
+    const { data: existing, error: existingError } = await admin.from('telegram_accounts').select('owner_id').eq('chat_id', id).maybeSingle();
+    if (existingError) throw existingError;
+    let email = `telegram-${id}@auth.kenttalle.invalid`;
+    if (existing?.owner_id) {
+      const { data: existingUser, error: existingUserError } = await admin.auth.admin.getUserById(existing.owner_id);
+      if (existingUserError || !existingUser.user?.email) throw existingUserError || new Error('Existing Telegram owner is invalid');
+      email = existingUser.user.email;
+    }
     const { data: link, error: linkError } = await admin.auth.admin.generateLink({
       type: 'magiclink',
       email,
