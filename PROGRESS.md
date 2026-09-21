@@ -4,10 +4,10 @@ Updated 2026-09-21 (Europe/Helsinki).
 
 ## Deployed identity
 
-- Source branch: `codex/hosted-court-alerts`
-- Deployed source commit: `dcfab78` (`Use signed Telegram login for watches`)
+- Source branch: `main`
+- Deployed source commit: `39522bd` (`Clarify Telegram login popup behavior`)
 - Vercel project: `savonian/uusimaa-tennis`
-- Production deployment: `dpl_5FpdvhQCD8oFxgd1VKM9URYAMx7Q`
+- Production deployment: `dpl_GyUBi7JgszfSq8pLRS6Ep3gVS8RJ`
 - Public test URL: `https://uusimaa-tennis.vercel.app`
 - Supabase project: dedicated `kenttalle-alerts-staging` project (`kitq…wmho`, Free plan)
 - Telegram bot: `@KenttalleAlertsStagingBot`
@@ -29,7 +29,7 @@ Updated 2026-09-21 (Europe/Helsinki).
 | Local unit/database suite | **Passed:** 42/42, including matching, duration, price, DST, expiry, RLS, claims, deduplication, stale data, provider failures, Telegram signature age/tampering, and deterministic 1/7/49-scope simulations. |
 | Lint / typecheck / production build | **Passed.** Next.js 16.3.5 production build includes `/api/auth/telegram`, watch, webhook and worker routes. |
 | Main search and watch pages | **Passed hosted:** both return 200. Search remains anonymous. |
-| Telegram-only login surface | **Passed hosted surface:** official Telegram widget loads for the configured bot on the correct origin, the page requests no email/password, the required popup header is present, and the browser console was clean. **End-to-end owner authorization on the new domain is not yet live-verified** because the automated in-app browser did not open Telegram's popup. |
+| Telegram-only login surface | **Passed hosted surface:** official Telegram widget loads for the configured bot on the correct origin, the page requests no email/password, the required popup header is present, and the browser console was clean. The Codex in-app browser was confirmed not to open Telegram's third-party approval popup, so the page now explains that no chat message is sent during login and directs users to Safari or Chrome when the popup is blocked. **End-to-end owner authorization on the current domain is not yet live-verified.** |
 | Telegram login security | **Passed locally / applied hosted:** HMAC signature, five-minute age, numeric ID, and persistent single-use replay table. A new hosted session through that endpoint has not been fixture-created after production cutover. |
 | Webhook | **Passed hosted:** correct public endpoint, authenticated by Telegram secret, zero backlog, no current Telegram error. Missing secret returns 401. |
 | Worker and stop control | **Passed hosted:** unauthenticated calls return 401; authenticated control returns the database state; paused invocation does not claim work. |
@@ -52,4 +52,4 @@ Stop immediately by setting `paused=true` through `/api/watches/worker/control`.
 
 ## Remaining blocker
 
-The production alias is live, but automatic recurring claims remain paused pending explicit authorization to resume scheduling on the production Vercel deployment. After that approval, set a fresh 48-hour database deadline, unpause, observe one cron callback, and leave the verified stop procedure recorded above.
+The production alias is live. A product owner must complete Telegram approval in Safari or Chrome because the Codex in-app browser blocks the provider popup. Automatic recurring claims remain paused pending explicit authorization to resume scheduling on the production Vercel deployment. After both steps, set a fresh 48-hour database deadline, unpause, observe one cron callback, and leave the verified stop procedure recorded above.
