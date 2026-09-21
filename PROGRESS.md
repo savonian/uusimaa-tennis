@@ -19,6 +19,7 @@ Updated 2026-09-21 (Europe/Helsinki).
 - The Telegram webhook is registered at the single public domain, reports zero pending updates, and reports no last delivery error.
 - Supabase Cron job `kenttalle-watch-worker` exists at one invocation per minute and its Vault URL points to the single public domain.
 - The database worker control is **paused**. Its previous deadline has expired. An authenticated manual worker call returned `paused`.
+- A bounded live smoke test temporarily enabled claims, matched one real Tennispuisto/Cintoia slot, recorded one `sent` event and one `sent` delivery attempt, forced the same scope through a second successful check, and retained exactly one event/attempt. The worker was then paused again and the isolated test watch was deleted (`test_watches=0`). No reservation was made.
 - The hard pilot cap is seven distinct venue/date scopes. One invocation processes one scope; an ideal full sweep is seven minutes and the oldest observation is six minutes when the final scope completes, plus provider runtime/backoff.
 - Recurring claims were not resumed during this cutover. Enabling them requires a fresh deadline and `paused=false`. A claim already in flight can finish after a stop, although none was in flight during the verified pause.
 
@@ -35,7 +36,7 @@ Updated 2026-09-21 (Europe/Helsinki).
 | Worker and stop control | **Passed hosted:** unauthenticated calls return 401; authenticated control returns the database state; paused invocation does not claim work. |
 | Ownership / privileged functions | **Passed previously on the same Supabase project:** two-user Auth/PostgREST isolation, cross-owner mutation rejection and privileged function grant checks. Not rerun after the alias cutover because that would recreate hosted Auth/database fixtures. |
 | Overlap and lease recovery | **Passed previously on the same Supabase project and in current local database tests.** Not destructively re-fixtured after production cutover. |
-| Real provider alert and dedup | **Passed previously on the same Supabase project and bot:** a read-only Tennispuisto match produced one Telegram alert and a repeated worker run produced no duplicate. The alert stated that no court was reserved. The new-domain Telegram login path still needs the product owner's phone sign-in before a fresh real alert can be attributed to this deployment. |
+| Real provider alert and dedup | **Passed live on the current deployment:** a read-only Tennispuisto/Cintoia match for one selected court produced one Telegram alert (`event=sent`, one delivery attempt). A second forced check of the same live scope kept the event and attempt counts at one. The test watch was deleted and worker control was verified paused afterward. The alert stated that no court was reserved. |
 | Auto-booking | **Disabled.** No provider login, reservation or payment write was performed. |
 
 Notification semantics remain once per exact provider/venue/court/start/end tuple for the lifetime of one watch. Disappearance and reappearance do not generate a second notification. Unknown or partial provider responses never become empty availability. Ambiguous Telegram sends become `unknown` and are not automatically resent.
