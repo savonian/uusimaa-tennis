@@ -1,6 +1,6 @@
 # Kentälle
 
-Public tennis availability across seven venues in Uusimaa. Search in Finnish, compare times and published prices, and continue to the venue's own booking service. Optional authenticated availability watches send Telegram alerts; the app does not process payments or reserve courts. See [watch setup and scheduling](docs/WATCHES.md) and the [disabled-booking feasibility audit](docs/CINTOIA-BOOKING-FEASIBILITY.md).
+Public tennis availability across nine venues in Uusimaa. Search in Finnish, compare times and published prices, and continue to the venue's own booking service. Optional authenticated availability watches send Telegram alerts; the app does not process payments or reserve courts. See [watch setup and scheduling](docs/WATCHES.md) and the [disabled-booking feasibility audit](docs/CINTOIA-BOOKING-FEASIBILITY.md).
 
 ## Run locally
 
@@ -51,7 +51,7 @@ The API check requires live results from every venue and checks the last bookabl
 
 ## Search and booking
 
-- Tapiolan Tennispuisto, Rosegarden, Martinmäen Tenniskeskus, Cherry Arena, Smash Center, Smash Olari, and Esport Center.
+- Tapiolan Tennispuisto, Rosegarden, Martinmäen Tenniskeskus, Cherry Arena, Smash Center, Smash Olari, Esport Center, Laajasalon Tennishallit, and Grani Tennis / Targa Arena.
 - Date, time, duration, venue selection, and price/time sorting. Shareable URLs retain the search; venue preferences are saved locally in the browser.
 - All times use `Europe/Helsinki`. Search today through 30 days ahead; each provider independently enforces its often shorter public window.
 - Results arrive per venue. Refreshes retain visible slots while checking; failed refreshes remove unconfirmed slots. Past start times disappear automatically.
@@ -88,6 +88,10 @@ npm run test:live -- tennispuisto
 npm run test:live -- rosegarden
 npm run test:live -- martinmaki
 npm run test:live -- cherry
+npm run test:live -- targa
+npm run test:live -- targa outdoor
+npm run test:live:html -- laajasalo
+npm run test:live:html -- laajasalo 2
 npm run test:live:html -- smash
 npm run test:live:html -- olari
 npm run test:live:html -- esport

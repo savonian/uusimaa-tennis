@@ -1,0 +1,148 @@
+{
+  "result": {
+    "1fPRkcG4tlmeBEYWdnx7": {
+      "displayName": "SQ1",
+      "sport": "Squash",
+      "type": "court",
+      "category": "squash"
+    },
+    "1hMybKibk5OcRVhC6Bq7": {
+      "displayName": "Targa 1",
+      "sport": "Tennis",
+      "type": "court",
+      "category": "ulkotennis"
+    },
+    "3C3KW3WaLEJPtbb2StDc": {
+      "displayName": "Grani 3",
+      "sport": "Tennis",
+      "type": "court",
+      "category": "ulkotennis"
+    },
+    "9bEw5cwOK1BL29fJjyfK": {
+      "displayName": "Grani 2",
+      "sport": "Tennis",
+      "type": "court",
+      "category": "ulkotennis"
+    },
+    "FcZPg6u2uclFtmGVqHx0": {
+      "displayName": "Fysiikkatila",
+      "sport": "Fysiikka",
+      "type": "room",
+      "category": "muut tilat"
+    },
+    "Fmf2hP49JCEGRByqhFlm": {
+      "displayName": "T2",
+      "sport": "Tennis",
+      "type": "court",
+      "category": "tennis"
+    },
+    "KxC3S97D9rvqrfWdTAC2": {
+      "displayName": "T3 AKTIA",
+      "sport": "Tennis",
+      "type": "court",
+      "category": "tennis"
+    },
+    "M3tjYA0x5Lv7DijI3ml6": {
+      "displayName": "Targa 2",
+      "sport": "Tennis",
+      "type": "court",
+      "category": "ulkotennis"
+    },
+    "OVOkfHtZNG1J999W1V2W": {
+      "displayName": "Kerhohuone",
+      "sport": null,
+      "type": "room",
+      "category": "muut tilat"
+    },
+    "QZCZ289O2VpBx79rp7mC": {
+      "displayName": "SP3",
+      "sport": "Sulkapallo",
+      "type": "court",
+      "category": "sulkapallo"
+    },
+    "Ri7rAs0PCEZPzVXBfhoJ": {
+      "displayName": "Pallotykki",
+      "sport": "Pallotykki",
+      "type": "court",
+      "category": "pallotykki"
+    },
+    "aH7RlgGoaPkkhbw2qvlb": {
+      "displayName": "Kokoustila",
+      "sport": null,
+      "type": "room",
+      "category": "muut tilat"
+    },
+    "cr4wMNnVgfvI0udJOqxj": {
+      "displayName": "SP4",
+      "sport": "Sulkapallo",
+      "type": "court",
+      "category": "sulkapallo"
+    },
+    "dtrWc0u2t8FTNHPsF2Gv": {
+      "displayName": "T4",
+      "sport": "Tennis",
+      "type": "court",
+      "category": "tennis"
+    },
+    "eTD8LQNamQqVN1LAOq2I": {
+      "displayName": "T5",
+      "sport": "Tennis",
+      "type": "court",
+      "category": "tennis"
+    },
+    "fuXhhGjVmE2bZlAeF0k3": {
+      "displayName": "SP1",
+      "sport": "Sulkapallo",
+      "type": "court",
+      "category": "sulkapallo"
+    },
+    "hx8WBBszdDruFHVFAMMM": {
+      "displayName": "SP2",
+      "sport": "Sulkapallo",
+      "type": "court",
+      "category": "sulkapallo"
+    },
+    "kiXannjuAYXnYvPDl5J2": {
+      "displayName": "Grani 1",
+      "sport": "Tennis",
+      "type": "court",
+      "category": "ulkotennis"
+    },
+    "pwR4h5w19DOeVoeZm36w": {
+      "displayName": "P2",
+      "sport": "Padel",
+      "type": "court",
+      "category": "padel"
+    },
+    "rcIWygdiwgIBZhVS1J8N": {
+      "displayName": "P1",
+      "sport": "Padel",
+      "type": "court",
+      "category": "padel"
+    },
+    "sGxSasbGgzFiRW2TBuV7": {
+      "displayName": "SP5",
+      "sport": "Sulkapallo",
+      "type": "court",
+      "category": "sulkapallo"
+    },
+    "uuM3B7PZkjuqVLeh5aaX": {
+      "displayName": "P3",
+      "sport": "Padel",
+      "type": "court",
+      "category": "padel"
+    },
+    "vIWa2V9phGxRPbcBzDnh": {
+      "displayName": "T1",
+      "sport": "Tennis",
+      "type": "court",
+      "category": "tennis"
+    },
+    "xfK3OHnycAl4YeuskNnf": {
+      "displayName": "SQ2",
+      "sport": "Squash",
+      "type": "court",
+      "category": "squash"
+    }
+  }
+}

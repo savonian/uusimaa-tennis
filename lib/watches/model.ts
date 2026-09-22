@@ -20,7 +20,7 @@ export function expectedWatchScopes(watch: Watch): string[] {
 export function validateWatch(value: unknown, now = new Date()): WatchSpec {
   if (!value || typeof value !== 'object') throw new Error('Invalid watch');
   const s = value as WatchSpec;
-  if (!Array.isArray(s.venueIds) || !s.venueIds.length || s.venueIds.length > 7 || s.venueIds.some(id => !venues.some(v => v.id === id)) || new Set(s.venueIds).size !== s.venueIds.length) throw new Error('Choose venues');
+  if (!Array.isArray(s.venueIds) || !s.venueIds.length || s.venueIds.length > venues.length || s.venueIds.some(id => !venues.some(v => v.id === id)) || new Set(s.venueIds).size !== s.venueIds.length) throw new Error('Choose venues');
   if (!Array.isArray(s.courtIds) || s.courtIds.length > 100 || s.courtIds.some(id => typeof id !== 'string' || id.length > 150)) throw new Error('Invalid courts');
   if (!isDate(s.firstDate) || !isDate(s.lastDate) || s.firstDate < helsinkiDate(now) || s.lastDate < s.firstDate || s.lastDate > addDays(helsinkiDate(now), 30) || s.lastDate > addDays(s.firstDate, 6)) throw new Error('Choose up to seven days within the next 30 days');
   if (minutes(s.startTime) >= minutes(s.endTime) || !Number.isInteger(s.durationMinutes) || s.durationMinutes < 30 || s.durationMinutes > 240) throw new Error('Invalid time or duration');

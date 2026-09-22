@@ -15,7 +15,7 @@ async function get(query, expected = 200) {
 }
 const all = await get(`date=${tomorrow}`);
 assert.equal(all.timeZone, "Europe/Helsinki");
-assert.equal(all.providers.length, 7);
+assert.equal(all.providers.length, 9);
 assert.equal(all.partial, false, JSON.stringify(all.providers));
 const evidence = [];
 for (const provider of all.providers) {

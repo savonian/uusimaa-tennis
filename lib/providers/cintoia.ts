@@ -96,7 +96,7 @@ export function parseSlots(raw: unknown, resources: Record<string, Resource>, ve
         const cost = price(variant.p);
         slots.push({ id, provider: "cintoia", venueId: venue.id, venueName: venue.name, courtId, courtName: resource.name,
           start, end, durationMinutes, ...(cost !== undefined ? { price: cost, currency: "EUR" as const } : {}),
-          ...(/sisä/i.test(resource.category) ? { indoor: true } : /ulko/i.test(resource.category) ? { indoor: false } : {}),
+          ...(/sisä/i.test(resource.category) || (venue.id === "targa" && resource.category === "tennis") ? { indoor: true } : /ulko/i.test(resource.category) ? { indoor: false } : {}),
           bookingUrl: cintoiaCalendarUrl(venue, resource.category), bookingLinkKind: "calendar", fetchedAt });
       }
     }

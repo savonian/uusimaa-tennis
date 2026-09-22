@@ -12,3 +12,10 @@ These are historical test inputs, never an availability fallback.
 
 `scripts/create-fixtures.mjs` extracts only calendar markup, date/category fields, and court metadata from ignored `.artifacts` captures. Navigation, login forms, session fields, notices and unrelated personal data are not retained.
 Do not regenerate these just to make tests pass after a provider change; investigate and update expectations against the visible website first.
+
+## New venues (22 September 2026)
+
+- `laajasalo-indoor.html` and `laajasalo-outdoor.html`: anonymous day calendars for 23 September, reduced to date/sport fields, calendar markup, and date-picker limits. No CSRF/session data retained.
+- `targa-resources.json`: all public resource IDs/names/types/sports/categories (including excluded sports/equipment), with ancillary fields removed.
+- `targa-slots.json`: public availability blob for 23 September; `targa-config.json`: account and booking horizon only.
+- Captured via the same public HTTPS endpoints as the adapters. Live browser checks independently compare returned courts, durations, prices, and category links. The finder browser tests explicitly redate Laajasalo's fixture in memory to their frozen 12 September clock; stored source fixtures are unchanged.

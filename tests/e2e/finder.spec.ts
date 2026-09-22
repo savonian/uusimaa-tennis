@@ -18,7 +18,8 @@ async function setup(page: Page, mode: "ok" | "failure" | "partial" | "empty" | 
     const date = params.get("date")!;
     const venue = venues.find(v => v.id === id)!;
     const name = ["martinmaki", "cherry"].includes(id) ? "evs" : id;
-    let slots = mode === "empty" || mode === "partial-empty" ? [] : venue.provider === "cintoia" ? parseSlots(json(`${name}-slots.json`), parseResources(json(`${name}-resources.json`)), venue, date, stamp) : venue.provider === "playfi" ? parsePlayFi(read(id === "smash" ? "playfi.html" : "olari.html"), venue, "2026-09-12", stamp) : parseEsport(read("esport4.html"), venue, "2026-09-12", "4", stamp);
+    const laajasaloSlots = () => ["1", "2"].flatMap(sport => parsePlayFi(read(`laajasalo-${sport === "1" ? "indoor" : "outdoor"}.html`).replaceAll("2026-09-23", "2026-09-12").replaceAll("22.09.2026", "12.09.2026"), venue, "2026-09-12", stamp, sport));
+    let slots = mode === "empty" || mode === "partial-empty" ? [] : venue.provider === "cintoia" ? parseSlots(json(`${name}-slots.json`), parseResources(json(`${name}-resources.json`)), venue, date, stamp) : id === "laajasalo" ? laajasaloSlots() : venue.provider === "playfi" ? parsePlayFi(read(id === "smash" ? "playfi.html" : "olari.html"), venue, "2026-09-12", stamp) : parseEsport(read("esport4.html"), venue, "2026-09-12", "4", stamp);
     const status = id === "rosegarden" && (mode === "failure" || mode === "horizon") ? "error" : id === "esport" && (mode === "partial" || mode === "partial-empty") ? "partial" : "ok";
     if (status === "error") slots = [];
     await route.fulfill({ json: { slots, providers: [{ venueId: id, provider: venue.provider, status, fetchedAt: status === "error" ? null : stamp, ...(status !== "ok" ? { error: { code: mode === "horizon" ? "unsupported_range" : "network_error" } } : {}), ...(mode === "horizon" ? { bookingWindow: { firstDate: "2026-09-12", lastDate: "2026-09-27" } } : {}) }], partial: status !== "ok" } });
@@ -72,6 +73,24 @@ test("responsive page has no horizontal overflow and booking links remain access
   const height = await link.evaluate(el => el.getBoundingClientRect().height);
   expect(height).toBeGreaterThanOrEqual(39);
   await page.screenshot({ path: `.artifacts/test-${test.info().project.name}.png`, fullPage: true });
+});
+
+test("new venues remain selectable on narrow screens and pass into watch creation", async ({ page }) => {
+  await setup(page);
+  await page.setViewportSize({ width: 320, height: 844 });
+  for (const name of ["Laajasalon Tennishallit", "Grani Tennis / Targa Arena"]) {
+    const checkbox = page.getByRole("checkbox", { name: new RegExp(name) });
+    await expect(checkbox).toBeChecked();
+    await expect(page.getByRole("article", { name, exact: true })).toBeVisible();
+    await checkbox.uncheck();
+    await expect(page.getByRole("article", { name, exact: true })).toHaveCount(0);
+    await checkbox.check();
+  }
+  const watchLink = page.getByRole("link", { name: /Luo hakuvahti tästä hausta/ });
+  await expect(watchLink).toHaveAttribute("href", /laajasalo/);
+  await expect(watchLink).toHaveAttribute("href", /targa/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: `.artifacts/new-venues-${test.info().project.name}.png`, fullPage: true });
 });
 
 test("booking windows explain availability and offer a supported date", async ({ page }) => {

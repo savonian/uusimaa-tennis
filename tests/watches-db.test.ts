@@ -16,6 +16,7 @@ test('real embedded Postgres: migration, RLS, claims, baselines, outbox dedup, T
  await pg.exec(readFileSync(new URL('../supabase/migrations/202609190001_watches.sql',import.meta.url),'utf8'));
  await pg.exec(readFileSync(new URL('../supabase/migrations/202609190002_pilot_failsafe.sql',import.meta.url),'utf8'));
  await pg.exec(readFileSync(new URL('../supabase/migrations/202609210002_telegram_bot_login.sql',import.meta.url),'utf8'));
+ await pg.exec(readFileSync(new URL('../supabase/migrations/20260922150916_add_laajasalo_targa_watches.sql',import.meta.url),'utf8'));
  const date=addDays(helsinkiDate(),1);
  const spec={venueIds:['tennispuisto'],courtIds:[],firstDate:date,lastDate:date,startTime:'17:00',endTime:'21:00',durationMinutes:60,maxTotalPrice:null,expiresAt:helsinkiInstant(date,'24:00'),notifyExisting:false,notifications:true};
  const user=async(id:string)=>{await pg.exec(`reset role; set role authenticated; set request.jwt.claim.sub='${id}';`);};
@@ -119,4 +120,39 @@ test('database queue claims exactly one scope and rotates 1, 7 and 49 distinct s
    assert.equal(new Set(claimed).size,count);
   }
  } finally { await pg.close(); }
+});
+
+test('new venue migration permits Laajasalo/Targa watches and preserves capacity, ownership and worker controls',async()=>{
+ const pg=new PGlite();
+ try {
+  await pg.exec(`create role anon; create role authenticated; create role service_role bypassrls;
+   create schema auth; create table auth.users(id uuid primary key);
+   create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+   create function auth.jwt() returns jsonb language sql stable as $$ select '{}'::jsonb $$;
+   grant usage on schema public,auth to anon,authenticated,service_role;
+   insert into auth.users values('00000000-0000-0000-0000-000000000001');`);
+  for(const file of ['202609190001_watches.sql','202609190002_pilot_failsafe.sql']) await pg.exec(readFileSync(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8'));
+  const before=(await pg.query('select * from watch_control')).rows;
+  const migration=readFileSync(new URL('../supabase/migrations/20260922150916_add_laajasalo_targa_watches.sql',import.meta.url),'utf8');
+  await pg.exec(migration);
+  await pg.exec(migration); // Replacing the function is safe to repeat.
+  assert.deepEqual((await pg.query('select * from watch_control')).rows,before);
+  for(const role of ['anon','authenticated']) assert.equal((await pg.query<{allowed:boolean}>("select has_function_privilege($1,'public.create_watch(jsonb)','execute') allowed",[role])).rows[0].allowed,role==='authenticated');
+  await pg.exec("set role authenticated; set request.jwt.claim.sub='00000000-0000-0000-0000-000000000001';");
+  const date=addDays(helsinkiDate(),1);
+  const spec={venueIds:['laajasalo','targa'],courtIds:[],firstDate:date,lastDate:date,startTime:'17:00',endTime:'21:00',durationMinutes:60,maxTotalPrice:null,expiresAt:helsinkiInstant(date,'24:00'),notifyExisting:false,notifications:false};
+  const id=(await pg.query<{id:string}>('select create_watch($1::jsonb) id',[JSON.stringify(spec)])).rows[0].id;
+  assert.ok(id);
+  await assert.rejects(pg.query('select create_watch($1::jsonb)',[JSON.stringify({...spec,venueIds:['unknown']})]),/Invalid venue/);
+  const all=['tennispuisto','rosegarden','martinmaki','cherry','smash','olari','esport','laajasalo','targa'];
+  await assert.rejects(pg.query('select create_watch($1::jsonb)',[JSON.stringify({...spec,venueIds:all})]),/Pilot scope limit reached/);
+  await pg.exec('reset role;');
+  assert.deepEqual((await pg.query<{venue:string}>('select venue from watch_scopes order by venue')).rows.map(r=>r.venue),['laajasalo','targa']);
+  assert.deepEqual((await pg.query('select * from watch_control')).rows,before);
+  // An operator-configured capacity can support all nine; migration does not raise it.
+  await pg.exec("update watch_control set pilot_scope_limit=9; set role authenticated;");
+  assert.ok((await pg.query('select create_watch($1::jsonb)',[JSON.stringify({...spec,venueIds:all})])).rows.length);
+  await pg.exec('reset role; set role service_role;');
+  assert.equal((await pg.query<{work:{status:string}}>('select claim_watch_work() work')).rows[0].work.status,'paused');
+ } finally {await pg.close();}
 });

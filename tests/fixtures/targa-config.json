@@ -1,0 +1,14 @@
+[
+  {
+    "document": {
+      "fields": {
+        "accountkey": {
+          "stringValue": "kauniaistenurheilupuisto-9WQB1q2Z"
+        },
+        "daysahead": {
+          "integerValue": "14"
+        }
+      }
+    }
+  }
+]

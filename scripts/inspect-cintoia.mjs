@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 
 // Public, anonymous browsing only. Local artifacts are intentionally not committed.
 const venue = process.argv[2] || 'tennispuisto';
-const hosts = { tennispuisto: 'tennispuisto.cintoia.com', rosegarden: 'rosegarden.cintoia.com', evs: 'evs.feel.cintoia.com' };
+const hosts = { targa: 'targaarena.cintoia.com', tennispuisto: 'tennispuisto.cintoia.com', rosegarden: 'rosegarden.cintoia.com', evs: 'evs.feel.cintoia.com' };
 if (!hosts[venue]) throw new Error('Unknown venue');
 await mkdir('.artifacts', { recursive: true });
 const browser = await chromium.launch({ headless: true });

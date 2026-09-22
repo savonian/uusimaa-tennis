@@ -5,6 +5,7 @@ const id = process.argv[2] || 'tennispuisto';
 const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
 const date = process.env.VERIFY_DATE || new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Helsinki' }).format(new Date());
 const configurations = {
+  targa: ['https://targaarena.cintoia.com/?_rcat=' + (process.argv[3] === 'outdoor' ? 'ulkotennis' : 'tennis'), process.argv[3] === 'outdoor' ? 'Ulkotennis' : 'Tennis', process.argv[3] === 'outdoor' ? 'Grani ' : 'T'],
   tennispuisto: ['https://tennispuisto.cintoia.com/', 'Sisätennis', 'Sisätennis'],
   rosegarden: ['https://rosegarden.cintoia.com/', 'Tennis', 'Tennis '],
   martinmaki: ['https://evs.feel.cintoia.com/?_c=tennis%20martinm%C3%A4ki', 'Martinmäki', 'Martinmäki '],
@@ -24,7 +25,7 @@ try {
   if (id === 'martinmaki') await page.getByText('Martinmäki', { exact: true }).first().click();
   const api = await fetch(`${baseUrl}/api/availability?venueIds=${id}&date=${date}`).then(r => r.json());
   assert.equal(api.providers[0].status, 'ok', JSON.stringify(api.providers));
-  const candidates = api.slots.filter(s => s.courtName.startsWith(prefix) && s.durationMinutes === 60);
+  const candidates = api.slots.filter(s => s.courtName.startsWith(prefix) && (id !== 'targa' || s.indoor === (process.argv[3] !== 'outdoor')) && s.durationMinutes === 60);
   assert.ok(candidates.length > 0, 'No live one-hour slots to validate; inspect manually');
   const chosen = candidates.find(s => s.start.includes('T15:00')) || candidates[0];
   const time = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Helsinki', hour: '2-digit', minute: '2-digit' }).format(new Date(chosen.start));

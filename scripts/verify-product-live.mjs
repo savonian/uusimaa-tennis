@@ -12,7 +12,7 @@ try {
   const response = await fetch(`${base}/api/availability?date=${date}`);
   assert.equal(response.status, 200);
   const data = await response.json();
-  assert.equal(data.providers.length, 7);
+  assert.equal(data.providers.length, 9);
   console.log('PROVIDERS', data.providers);
   const page = await browser.newPage({ locale: 'fi-FI', timezoneId: 'Europe/Helsinki', viewport: { width: 1440, height: 1000 } });
   const errors = [];
@@ -28,7 +28,7 @@ try {
   }
   assert.deepEqual(errors, []);
   const links = [];
-  for (const id of ['smash', 'olari', 'esport', 'rosegarden', 'tennispuisto', 'martinmaki', 'cherry']) {
+  for (const id of ['laajasalo', 'targa', 'smash', 'olari', 'esport', 'rosegarden', 'tennispuisto', 'martinmaki', 'cherry']) {
     const slot = data.slots.find(s => s.venueId === id);
     if (!slot) { links.push({ venue: id, skipped: 'No confirmed slot', status: data.providers.find(p => p.venueId === id) }); continue; }
     const destination = await browser.newPage({ locale: 'fi-FI', timezoneId: 'Europe/Helsinki' });
@@ -36,7 +36,7 @@ try {
     const result = await destination.goto(slot.bookingUrl, { waitUntil: 'domcontentloaded' });
     assert.ok(result?.ok(), `${id}: booking destination HTTP ${result?.status()}`);
     if (slot.provider === 'cintoia') {
-      const categories = { tennispuisto: 'Sisätennis', rosegarden: 'Tennis', martinmaki: 'Martinmäki', cherry: 'Cherry Arena' };
+      const categories = { targa: slot.indoor ? 'Tennis' : 'Ulkotennis', tennispuisto: new URL(slot.bookingUrl).searchParams.get('_rcat') === 'ulkotennis' ? 'Ulkotennis' : 'Sisätennis', rosegarden: 'Tennis', martinmaki: 'Martinmäki', cherry: 'Cherry Arena' };
       await expect(destination.getByRole('button', { name: categories[id], exact: true })).toHaveClass(/\bactive\b/, { timeout: 15000 });
     }
     const body = await destination.locator('body').innerText();

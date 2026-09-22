@@ -3,10 +3,10 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const id = process.argv[2];
 const esportGroup = process.argv[3] === '4' ? '4' : '3';
-if (!['smash', 'olari', 'esport'].includes(id)) throw new Error('Choose smash, olari or esport');
+if (!['smash', 'olari', 'esport', 'laajasalo'].includes(id)) throw new Error('Choose smash, olari, laajasalo or esport');
 const date = process.env.VERIFY_DATE || new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Helsinki' }).format(new Date());
 const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
-const url = id === 'esport' ? `https://varaus.esportcenter.fi/varaus/index.php?func=mod_rc_v2&pageId=${esportGroup}&cdate=${date.split('-').reverse().join('.')}` : `https://play.fi/smashcenter/booking/booking-calendar?BookingCalForm%5Bp_laji%5D=${id === 'olari' ? 7 : 1}&BookingCalForm%5Bp_pvm%5D=${date}`;
+const url = id === 'esport' ? `https://varaus.esportcenter.fi/varaus/index.php?func=mod_rc_v2&pageId=${esportGroup}&cdate=${date.split('-').reverse().join('.')}` : `https://play.fi/${id === 'laajasalo' ? 'laajasalo' : 'smashcenter'}/booking/booking-calendar?BookingCalForm%5Bp_laji%5D=${id === 'laajasalo' && process.argv[3] === '2' ? 2 : id === 'olari' ? 7 : 1}&BookingCalForm%5Bp_pvm%5D=${date}`;
 await mkdir('.artifacts', { recursive: true });
 const browser = await chromium.launch();
 try {
@@ -16,7 +16,8 @@ try {
   assert.equal(data.providers[0].status, 'ok', JSON.stringify(data.providers));
   let checked;
   if (id !== 'esport') {
-    checked = data.slots.find(s => s.start.includes('T15:00')) || data.slots[0];
+    const candidates = data.slots.filter(s => id !== 'laajasalo' || s.indoor === (process.argv[3] !== '2'));
+    checked = candidates.find(s => s.start.includes('T15:00')) || candidates[0];
     assert.ok(checked, 'No live slots; manual empty-calendar check required');
     const link = page.locator('.booking-table a').filter({ hasText: checked.courtName }).filter({ hasText: new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Helsinki', hour: '2-digit', minute: '2-digit' }).format(new Date(checked.start)) }).first();
     assert.ok(await link.isVisible(), 'Normalized booking is not visible in public calendar');
