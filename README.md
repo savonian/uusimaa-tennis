@@ -27,7 +27,7 @@ The Next.js route asks a provider adapter for a venue and day. Each adapter retu
 | play.fi · 3 venues | Bookable links in the HTML timetable, including linked half-hour slots | The exact court, time, and duration offer, via the provider’s sign-in flow |
 | Esport · 1 venue | Availability cells in two independently fetched court groups | The selected date and court group |
 
-One production issue illustrates why the distinction matters. Cintoia sometimes returned an empty court directory while still publishing that day’s openings. Kentälle can match those live offers to previously verified court IDs. If an unfamiliar ID appears, the other courts stay visible and the club is marked partially checked. A missing daily feed is shown as unavailable. [Adapter implementation](lib/providers/cintoia.ts) · [Regression tests](tests/providers.test.ts)
+Cintoia sometimes returned an empty court directory while still publishing that day’s openings. Kentälle matches those live offers to previously verified court IDs. If an unfamiliar ID appears, the identified courts stay visible and the club is marked partially checked. A missing daily feed is shown as unavailable. [Adapter implementation](lib/providers/cintoia.ts) · [Regression tests](tests/providers.test.ts)
 
 ## Run locally
 
@@ -40,7 +40,7 @@ npm ci
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). The source repository requires GitHub access. The hosted finder is public.
+Open the finder at [localhost:3000](http://localhost:3000).
 
 ## Verify a change
 
@@ -60,4 +60,3 @@ The unit suite replays sanitized provider responses, including fully booked days
 - **Finder and filters** — Progressive club results, saved venue preferences, and cancellation when a player changes dates. [React component](app/ui/court-finder.tsx)
 - **Provider integrations** — The three adapters, booking windows, and failure cases specific to each system. [Provider guide](docs/providers.md)
 - **Load and freshness** — Concurrent searches share in-flight reads. The 30-second venue cache and bounded queues operate per server instance. [Cache](lib/cache.ts) · [Aggregation](lib/availability.ts)
-- **Interview notes** — Three CV bullets and a five-minute walkthrough covering the demo, the Cintoia incident, testing, and scaling tradeoffs. [Walkthrough](docs/interview.md)
