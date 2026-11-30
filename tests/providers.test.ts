@@ -3,7 +3,7 @@ import { availability, queryVenue } from "../lib/availability";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { load } from "cheerio";
-import { parseIndex, parseResources, parseSlots } from "../lib/providers/cintoia";
+import { CintoiaProvider, parseIndex, parseResources, parseSlots } from "../lib/providers/cintoia";
 import { parsePlayFi, PlayFiProvider } from "../lib/providers/playfi";
 import { parseEsport, EsportProvider } from "../lib/providers/esport";
 import { fetchJson, fetchText } from "../lib/providers/http";
@@ -31,6 +31,89 @@ test("same adapter parses Rosegarden, excludes meeting rooms and ball machines",
   assert.ok(slots.every(s => /^Tennis \d+$/.test(s.courtName)));
   assert.equal(slots.find(s => s.courtName === "Tennis 4" && s.start === "2026-09-12T15:00:00.000Z" && s.durationMinutes === 60)?.price, 25);
   assert.ok(slots.some(s => s.courtName === "Tennis 7")); // source sport uses lowercase.
+});
+test("Cintoia uses live court names and preserves known slots when a new court precedes a directory refresh", async () => {
+  const original = globalThis.fetch;
+  const blob = "https://falconft.s3.eu-north-1.amazonaws.com/rosegarden-PIYZk2Bv/20260912/public.json";
+  const nextBlob = blob.replace("20260912", "20260913");
+  let metadataChecks = 0;
+  mock.timers.enable({ apis: ["Date"], now: new Date(fetchedAt) });
+  try {
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      if (url.endsWith(":runQuery")) return Response.json(json("rosegarden-config.json"));
+      if (url.endsWith("/ui-get")) {
+        metadataChecks++;
+        assert.equal(new Headers(init?.headers).get("origin"), "https://uusimaa-tennis.vercel.app");
+        const metadata = json("rosegarden-resources.json");
+        metadata.result.tcenfEolAjzJwBzWPBRq.displayName = "Renamed court";
+        return Response.json(metadata);
+      }
+      if (url.endsWith("/indexes/public")) return Response.json({ fields: {
+        "20260912": { mapValue: { fields: { key: { stringValue: blob } } } },
+        "20260913": { mapValue: { fields: { key: { stringValue: nextBlob } } } },
+      } });
+      if (url === nextBlob) return Response.json({
+        tcenfEolAjzJwBzWPBRq: [{ s: "1200", e: "1300" }],
+        newlyOpenedCourt: [{ s: "1300", e: "1400" }],
+      });
+      assert.equal(url, blob);
+      return Response.json(json("rosegarden-slots.json"));
+    };
+    const provider = new CintoiaProvider();
+    const result = await provider.getAvailability(venue("rosegarden"), date);
+    assert.equal(result.status, "ok");
+    assert.ok(result.slots.some(slot => slot.courtName === "Renamed court"));
+    const next = await provider.getAvailability(venue("rosegarden"), "2026-09-13");
+    assert.equal(next.status, "partial");
+    assert.deepEqual(next.slots.map(slot => slot.courtName), ["Renamed court"]);
+    assert.equal(metadataChecks, 1);
+  } finally { globalThis.fetch = original; mock.timers.reset(); }
+});
+test("empty Cintoia metadata resolves only known courts from each live day", async () => {
+  const original = globalThis.fetch;
+  mock.timers.enable({ apis: ["Date"], now: new Date(fetchedAt) });
+  let metadataChecks = 0;
+  try {
+    const days = ["20260912", "20260913", "20260914"];
+    const fields = Object.fromEntries(days.map(day => [day, { mapValue: { fields: { key: { stringValue: `https://falconft.s3.eu-north-1.amazonaws.com/kauniaistenurheilupuisto-9WQB1q2Z/${day}/public.json` } } } }]));
+    const court = { vIWa2V9phGxRPbcBzDnh: [{ s: "1200", e: "1300", p: 1540 }] };
+    globalThis.fetch = async input => {
+      const url = String(input);
+      if (url.endsWith(":runQuery")) return Response.json(json("targa-config.json"));
+      if (url.endsWith("/ui-get")) { metadataChecks++; return Response.json({ result: {} }); }
+      if (url.endsWith("/indexes/public")) return Response.json({ fields });
+      if (url.includes("/20260912/")) return Response.json(court);
+      if (url.includes("/20260913/")) return Response.json({ ...court, futureCourt: [{ s: "0800", e: "0900" }] });
+      return Response.json({});
+    };
+    const provider = new CintoiaProvider();
+    const known = await provider.getAvailability(venue("targa"), date);
+    assert.equal(known.status, "ok");
+    assert.deepEqual(known.slots.map(slot => [slot.courtName, slot.durationMinutes, slot.price]), [["T1", 60, 15.4]]);
+    const unknown = await provider.getAvailability(venue("targa"), "2026-09-13");
+    assert.equal(unknown.status, "partial");
+    assert.deepEqual(unknown.slots.map(slot => slot.courtName), ["T1"]);
+    const empty = await provider.getAvailability(venue("targa"), "2026-09-14");
+    assert.equal(empty.status, "ok");
+    assert.deepEqual(empty.slots, []);
+    assert.equal(metadataChecks, 1);
+  } finally { globalThis.fetch = original; mock.timers.reset(); }
+});
+test("Cintoia keeps access errors, throttling and malformed metadata distinct", async () => {
+  const original = globalThis.fetch;
+  mock.timers.enable({ apis: ["Date"], now: new Date(fetchedAt) });
+  try {
+    for (const [status, code] of [[403, "unavailable"], [429, "rate_limited"], [200, "response_changed"]] as const) {
+      globalThis.fetch = async input => {
+        const url = String(input);
+        if (url.endsWith(":runQuery")) return Response.json(json("evs-config.json"));
+        if (url.endsWith("/ui-get")) return Response.json({ malformed: true }, { status });
+        return Response.json({ fields: {} });
+      };
+      await assert.rejects(new CintoiaProvider().getAvailability(venue("cherry"), date), { code });
+    }
+  } finally { globalThis.fetch = original; mock.timers.reset(); }
 });
 test("shared EVS account partitions Martinmäki and Cherry; equipment is excluded", () => {
   const resources = parseResources(json("evs-resources.json")), raw = json("evs-slots.json");
@@ -72,7 +155,8 @@ for (const id of ["smash", "olari"]) test(`play.fi ${id}: public booking links p
   assert.ok(slot?.bookingUrl.includes("create-booking?"));
   assert.throws(() => parsePlayFi(html, venue(id), "2026-09-13", fetchedAt), { code: "response_changed" });
   const $ = load(html);
-  $(".s-avail").attr("class", "s-booked").empty();
+  if (id === "smash") assert.ok(slots.some(s => s.durationMinutes === 30));
+  $(".s-avail, .s-avail-short").attr("class", "s-booked").empty();
   assert.deepEqual(parsePlayFi($.html(), venue(id), date, fetchedAt), []);
   assert.throws(() => parsePlayFi("<html>Maintenance</html>", venue(id), date, fetchedAt), { code: "response_changed" });
 });

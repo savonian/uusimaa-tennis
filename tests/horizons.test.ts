@@ -59,7 +59,7 @@ test("play.fi rejects dates beyond the picker even if the response echoes them",
     const $ = load(html); $("#bookingcalform-p_pvm").val(date);
     assert.throws(() => parsePlayFi($.html(), venue("smash"), date, stamp), { code: "unsupported_range" });
   }
-  const $ = load(html); $("#bookingcalform-p_pvm").val("2026-10-03"); $(".s-avail").attr("class", "s-booked").empty();
+  const $ = load(html); $("#bookingcalform-p_pvm").val("2026-10-03"); $(".s-avail, .s-avail-short").attr("class", "s-booked").empty();
   assert.deepEqual(parsePlayFi($.html(), venue("smash"), "2026-10-03", stamp), []);
   assert.throws(() => parsePlayFiWindow(html.replaceAll("endDate", "changed")), { code: "response_changed" });
 });

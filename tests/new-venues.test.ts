@@ -5,7 +5,6 @@ import { load } from 'cheerio';
 import { parsePlayFi, parsePlayFiWindow, playFiCalendarUrl, PlayFiProvider } from '../lib/providers/playfi';
 import { parseSlots, parseResources, parseCintoiaWindow, CintoiaProvider } from '../lib/providers/cintoia';
 import { venues, cintoiaAccounts } from '../lib/venues';
-import { validateWatch, matches, expectedWatchScopes, type Watch } from '../lib/watches/model';
 import { venueCalendarUrl } from '../lib/booking';
 const read = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
 const json = (name: string) => JSON.parse(read(name));
@@ -42,6 +41,25 @@ test('Laajasalo includes six indoor and four outdoor courts, short slots, and ex
     assert.deepEqual(parsePlayFi($.html(), venue('laajasalo'), date, stamp, sport), []);
   }
   assert.equal(new URL(venueCalendarUrl(venue('laajasalo'), date)).searchParams.get('BookingCalForm[p_pvm]'), date);
+});
+
+test('Laajasalo treats its closed seasonal calendar as checked and uses the quoted price for the offered duration', () => {
+  const outdoor = load(laaja('2'));
+  outdoor('.booking-table table').empty().after('<p>Ei aukioloaikaa valitulle päivälle.</p>');
+  assert.deepEqual(parsePlayFi(outdoor.html(), venue('laajasalo'), date, stamp, '2'), []);
+  outdoor('.booking-table p').text('Tuntematon virhe.');
+  assert.throws(() => parsePlayFi(outdoor.html(), venue('laajasalo'), date, stamp, '2'), { code: 'response_changed' });
+
+  const indoor = load(laaja('1'));
+  const anchor = indoor('.s-avail a').first();
+  const href = new URL(anchor.attr('href')!, 'https://play.fi').href;
+  const duration = new URL(href).searchParams.get('kesto');
+  anchor.after('<span>21,50&nbsp;€<br><small>(' + duration + '&nbsp;min)</small></span>');
+  const quotedSlot = () => parsePlayFi(indoor.html(), venue('laajasalo'), date, stamp, '1').find(s => s.bookingUrl === href)!;
+  assert.equal(quotedSlot().price, 21.5);
+  assert.equal(quotedSlot().currency, 'EUR');
+  anchor.next().find('small').text('(15 min)');
+  assert.equal(quotedSlot().price, undefined);
 });
 
 test('Laajasalo merges groups; failed or malformed groups stay partial even with no available slots', async () => {
@@ -87,17 +105,4 @@ test('Targa missing daily publication remains unavailable, never an empty checke
     globalThis.fetch=async input=>Response.json(String(input).includes('runQuery')?json('targa-config.json'):String(input).includes('ui-get')?json('targa-resources.json'):{fields:{}});
     await assert.rejects(new CintoiaProvider().getAvailability(venue('targa'),new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Helsinki'}).format(new Date())),{code:'unavailable'});
   } finally {globalThis.fetch=original;}
-});
-
-test('all nine venues validate for watches; both new adapters produce eligible matches and partial data does not', () => {
-  const now = new Date(stamp);
-  const spec = validateWatch({venueIds:venues.map(v=>v.id),courtIds:[],firstDate:date,lastDate:date,startTime:'00:00',endTime:'24:00',durationMinutes:60,maxTotalPrice:null,expiresAt:'2026-09-23T20:00:00Z',notifyExisting:false,notifications:false},now);
-  const watch:Watch={id:'test',owner_id:'test',paused:false,spec};
-  assert.equal(expectedWatchScopes(watch).length,9);
-  for(const id of ['laajasalo','targa']) {
-    const slots=id==='laajasalo'?parsePlayFi(laaja('2'),venue(id),date,stamp,'2'):parseSlots(json('targa-slots.json'),parseResources(json('targa-resources.json')),venue(id),date,stamp);
-    const result={venueId:id,provider:venue(id).provider,status:'ok' as const,fetchedAt:stamp,slots};
-    assert.ok(matches(watch,result,date,+now).length>0);
-    assert.deepEqual(matches(watch,{...result,status:'partial'},date,+now),[]);
-  }
 });

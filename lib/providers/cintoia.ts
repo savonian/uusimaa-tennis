@@ -4,11 +4,14 @@ import { cintoiaAccounts, cintoiaCategories, cintoiaExcludedResources } from "..
 import { addDays, helsinkiDate, helsinkiInstant, isDate } from "../time";
 import { assertBookingDate, ProviderError, record, text } from "./errors";
 import { fetchJson } from "./http";
+import { cintoiaDirectory, type CourtDirectory } from "./cintoia-courts";
 
 const run = concurrencyLimit(3);
 const CLOUD = "https://europe-west1-falcon-328a1.cloudfunctions.net/ui-get";
 const STORE = "https://firestore.googleapis.com/v1/projects/falcon-328a1/databases/(default)/documents";
-type Resource = { name: string; sport: string; category: string };
+class EmptyMetadataError extends ProviderError {
+  constructor() { super("unavailable", "Public court metadata is temporarily unavailable"); }
+}
 export function parseCintoiaWindow(raw: unknown, account: string, today = helsinkiDate()): BookingWindow {
   if (!Array.isArray(raw)) throw new ProviderError("response_changed", "Missing Cintoia calendar configuration");
   const docs = raw.filter(row => row && typeof row === "object" && "document" in row);
@@ -37,15 +40,33 @@ export function cintoiaCalendarUrl(venue: Venue, category = cintoiaCategories[ve
   if (category) url.searchParams.set(["martinmaki", "cherry"].includes(venue.id) ? "_c" : "_rcat", category);
   return url.href;
 }
-export function parseResources(raw: unknown): Record<string, Resource> {
+export function parseResources(raw: unknown): CourtDirectory {
   const result = record(record(raw, "resources").result, "resources.result");
-  const resources: Record<string, Resource> = {};
+  const resources: CourtDirectory = {};
   for (const [id, value] of Object.entries(result)) {
     const r = record(value, "resource");
-    resources[id] = { name: text(r.displayName, "displayName"), sport: r.type === "court" && r.sport !== null ? text(r.sport, "sport") : "", category: typeof r.category === "string" ? r.category : "" };
+    const name = text(r.displayName, "displayName");
+    const sport = r.type === "court" && r.sport !== null ? text(r.sport, "sport") : "";
+    resources[id] = sport.toLowerCase() === "tennis" ? { name, category: typeof r.category === "string" ? r.category : "" } : null;
   }
-  if (!Object.keys(resources).length) throw new ProviderError("unavailable", "Public court metadata is temporarily unavailable");
+  if (!Object.keys(resources).length) throw new EmptyMetadataError();
   return resources;
+}
+async function getCourtDirectory(account: string) {
+  try {
+    const { value } = await providerCache.get(`cintoia:resources:${account}`, 3600000, async () => {
+      // An empty reply is shared briefly, so selecting other dates does not hammer the metadata service.
+      const raw = await providerCache.get(`cintoia:metadata:${account}`, 60000, () => fetchJson(CLOUD, {
+        method: "POST", headers: { "Content-Type": "application/json", Origin: "https://uusimaa-tennis.vercel.app" },
+        body: JSON.stringify({ data: { q: "getResources", customerid: account } }),
+      }));
+      return parseResources(raw.value);
+    });
+    return value;
+  } catch (error) {
+    if (error instanceof EmptyMetadataError && cintoiaDirectory[account]) return cintoiaDirectory[account];
+    throw error;
+  }
 }
 export function parseIndex(raw: unknown, account: string, date: string): string {
   const fields = record(record(raw, "index").fields, "index.fields");
@@ -69,15 +90,19 @@ function price(value: unknown): number | undefined {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) throw new ProviderError("response_changed", "Invalid slot price");
   return value / 100;
 }
-export function parseSlots(raw: unknown, resources: Record<string, Resource>, venue: Venue, date: string, fetchedAt: string): CourtSlot[] {
+export function parseSlots(raw: unknown, resources: CourtDirectory, venue: Venue, date: string, fetchedAt: string, onUnknownCourt?: () => void): CourtSlot[] {
   const data = record(raw, "availability");
   const slots: CourtSlot[] = [];
   const seen = new Set<string>();
   for (const [courtId, entries] of Object.entries(data)) {
     const resource = resources[courtId];
-    if (!resource) throw new ProviderError("response_changed", "Availability references an unknown court");
     if (!Array.isArray(entries)) throw new ProviderError("response_changed", "Expected slot array");
-    if (resource.sport.toLowerCase() !== "tennis" || !cintoiaCategories[venue.id]?.includes(resource.category) || cintoiaExcludedResources[venue.id]?.includes(courtId)) continue;
+    if (!Object.hasOwn(resources, courtId)) {
+      if (!onUnknownCourt) throw new ProviderError("response_changed", "Availability references an unknown court");
+      onUnknownCourt();
+      continue;
+    }
+    if (!resource || !cintoiaCategories[venue.id]?.includes(resource.category) || cintoiaExcludedResources[venue.id]?.includes(courtId)) continue;
     for (const entry of entries) {
       const item = record(entry, "slot");
       const startClock = clock(item.s);
@@ -118,10 +143,8 @@ export class CintoiaProvider implements AvailabilityProvider {
       }));
       const bookingWindow = parseCintoiaWindow(config, account);
       assertBookingDate(date, bookingWindow);
-      const [resourceResult, indexResult] = await Promise.all([
-        providerCache.get(`cintoia:resources:${account}`, 3600000, async () => parseResources(await fetchJson(CLOUD, {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ data: { q: "getResources", customerid: account } }),
-        }))),
+      const [directory, indexResult] = await Promise.all([
+        getCourtDirectory(account),
         providerCache.get(`cintoia:index:${account}`, 30000, () => fetchJson(`${STORE}/freeindex/${account}/indexes/public`)),
       ]);
       let url: string;
@@ -132,7 +155,10 @@ export class CintoiaProvider implements AvailabilityProvider {
       }
       const { value: raw } = await providerCache.get(`cintoia:blob:${url}`, 30000, () => fetchJson(url));
       const fetchedAt = new Date().toISOString();
-      return { provider: this.id, venueId: venue.id, status: "ok", fetchedAt, bookingWindow, slots: parseSlots(raw, resourceResult.value, venue, date, fetchedAt) };
+      let partial = false;
+      const slots = parseSlots(raw, directory, venue, date, fetchedAt, () => { partial = true; });
+      return { provider: this.id, venueId: venue.id, status: partial ? "partial" : "ok", fetchedAt, bookingWindow, slots,
+        ...(partial ? { error: { code: "unavailable" as const, message: "Some courts could not be identified in the public court directory" } } : {}) };
     });
   }
 }

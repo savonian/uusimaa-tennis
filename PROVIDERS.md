@@ -24,7 +24,9 @@ The app search ceiling is +30 days. Dates outside a provider's window return `un
 
 The public sites query the Firestore `inits` collection in project `falcon-328a1`, filtered by `type == webr` and `hosts array-contains <venue host>`. The adapter makes that same anonymous query via `https://firestore.googleapis.com/v1/projects/falcon-328a1/databases/(default)/documents:runQuery`. It requires exactly one matching account, checks closed/member restrictions, and reads `daysahead` and the optional opening date. The public UI uses `daysahead || 13` and an inclusive date-picker maximum. Cached settings are evaluated against the current Helsinki date.
 
-Court metadata comes from `https://europe-west1-falcon-328a1.cloudfunctions.net/ui-get`, POST `{ "data": { "q": "getResources", "customerid": "<account>" } }`. Only public court identifiers, names, sport, and category are used. Empty metadata is an unavailable provider, not proof of zero free courts.
+Court metadata comes from `https://europe-west1-falcon-328a1.cloudfunctions.net/ui-get`, POST `{ "data": { "q": "getResources", "customerid": "<account>" } }`. The request includes the site's public origin (`https://uusimaa-tennis.vercel.app`). On 30 November 2026, the service intermittently returned HTTP 200 with an empty resource map to both the finder and the club's own public calendar.
+
+When that specific empty response occurs, the adapter resolves IDs against the account's [verified public court directory](lib/providers/cintoia-courts.ts). The directory was checked against all four accounts on 30 November 2026 and contains names and categories for eligible courts plus IDs of excluded resources. Each offer still requires an entry in the provider's live daily feed, which supplies its time, duration, and price. If that feed includes an ID missing from the cached live directory or the verified directory, the adapter returns a partial result with the identified courts. Access errors, throttling and malformed replies retain their normal failure codes. Successful live metadata always takes precedence.
 
 The public Firestore index is `freeindex/<account>/indexes/public` under the same document API. Each `YYYYMMDD` key points to an availability JSON blob. The index alone does not establish the UI's booking horizon. Blob URLs must use the exact `falconft.s3.eu-north-1.amazonaws.com` origin, account/date path, and a JSON filename, without credentials, query, fragment, or redirects.
 
@@ -51,7 +53,7 @@ The adapter reads `/smashcenter/booking/booking-calendar` with `BookingCalForm[p
 
 `window.kvDatepicker_*` JSON provides Finnish `startDate`/`endDate`. It is parsed without executing provider JavaScript. The requested date must be within these limits, and returned hidden date and sport fields must match. A server may echo an out-of-range date while rendering unbookable cells; echo alone is insufficient.
 
-Only explicit `.s-avail` cells with valid tenant-specific `/<tenant>/booking/create-booking` links establish availability. Laajasalo additionally exposes linked `.s-avail-short` half-hour cells; unlinked closing-time short cells are not online offers. Link parameters supply court ID (`resid`), start (`alkuaika`), and duration (`kesto`). Ball-machine rows are excluded. `K`/`Te` are indoor courts; `UK`/`UTe` are outdoor courts. No confirmed public price is supplied. An empty success requires recognizable booked/closed cells.
+Smash, Olari, and Laajasalo offer slots through linked `.s-avail` and `.s-avail-short` cells. The tenant-specific booking URL supplies the court ID (`resid`), start (`alkuaika`), and duration (`kesto`). Unlinked closing-time cells and ball-machine rentals are excluded. The adapter recognizes booked cells, closed cells, and the calendar's explicit “Ei aukioloaikaa valitulle päivälle.” message. It reads the euro price beside the booking link when the provider publishes one for that offer.
 
 Booking links retain the exact provider slot URL. Anonymous visitors redirect to `https://play.fi/site/login?login_type=1`. Authenticated return navigation and final booking were not tested; no account or reservation action is part of these scripts. Calendar fallbacks retain venue and date.
 
@@ -68,7 +70,7 @@ Public cells do not expose a confirmed price or stable slot URL. Links preserve 
 ## Reliability and load
 
 - Process-local cache: 256 entries, with concurrent callers sharing in-flight promises.
-- Venue results, including explicit failures: 30 seconds. Cintoia configuration: 5 minutes; metadata: 1 hour; index and blobs: 30 seconds. No fixture or expired availability fallback is used.
+- Venue results, including explicit failures: 30 seconds. Cintoia caches configuration for 5 minutes, successful court metadata for 1 hour, empty metadata responses for 1 minute, and the index and daily feeds for 30 seconds.
 - Upstream requests reject redirects, time out after 12 seconds, and cap bodies at 4 MB, including streamed responses without a declared size.
 - Concurrency: Cintoia 3 operations, play.fi 2, Esport 2 group requests. Each limiter permits 16 queued operations with a 15-second queue deadline. Overload is `rate_limited`.
 - Browser requests have a 60-second deadline. Visible pages refresh approximately every minute and on returning after 30 seconds. Manual refresh respects server caching. Past slots disappear and past search dates advance at Helsinki midnight.
@@ -81,24 +83,24 @@ The preserved previous session visibly verified all seven venues on 2026-09-12. 
 
 At approximately **19:12 UTC on 2026-09-12**, the new horizon verifier passed all seven venues for tomorrow, their final offered day, and rejection of the following day. `inspect-horizons.mjs` independently captured Cintoia's visible picker boundaries, EVS's native min/max, play.fi settings, and Esport options. Evidence: `.artifacts/verified-horizons.json` and `horizon-*`.
 
-Subsequent visible checks confirmed tomorrow's Smash, Olari, and both Esport groups. Booking links reached play.fi login and Esport's selected date. Cintoia briefly returned HTTP 200 with empty metadata, including to its own public browser pages. It subsequently recovered, and fresh visible slot/duration/price checks passed for Tennispuisto, Rosegarden, Martinmäki, and Cherry as well. All seven venues were therefore revalidated during this session. The observed outage is reported as unavailable while other providers remain usable; historical fixtures must never conceal it.
+Subsequent visible checks confirmed tomorrow's Smash, Olari, and both Esport groups. Booking links reached play.fi login and Esport's selected date. Cintoia briefly returned HTTP 200 with empty metadata, including to its own public browser pages. It subsequently recovered, and fresh visible slot/duration/price checks passed for Tennispuisto, Rosegarden, Martinmäki, and Cherry as well. All seven venues were therefore revalidated during this session.
 
 Re-run live scripts before deployment. Slot counts are observations, not guarantees. Automated checks cover Chromium mobile/desktop layouts, narrow screens, and axe scans, not every browser, manual screen-reader behavior, uptime, or authenticated booking completion. These are undocumented third-party interfaces: investigate changed responses against the visible calendars and monitor provider status logs.
 
 ## Laajasalo and Grani / Targa verification — 22 September 2026
 
-Both venues are registered for search, venue selection, and existing availability watches. Application watch validation derives its venue limit from the registry (now nine); the included database migration extends the RPC allowlist too. The existing seven-active-scope pilot capacity remains unchanged. Apply the migration during deployment before saving watches for the new venues. No scheduling or reservations were activated. The indoor/outdoor search filter remains a separate task.
+Both venues are registered for search and venue selection.
 
 | Venue / ID | Public groups and court names | Observed durations | Inclusive current window |
 | --- | --- | --- | --- |
 | [Laajasalon Tennishallit](https://play.fi/laajasalo/booking/booking-calendar) / `laajasalo` | `p_laji=1`: indoor `T1`–`T6`; `p_laji=2`: outdoor `Massa T7`, `Massa T8`, `Massa T9`, `Kova T10` | Linked offers of 30 and 60 minutes indoors; 60 minutes outdoors | 2026-09-22–2026-10-20 (+28 days) |
 | [Grani Tennis / Targa Arena](https://targaarena.cintoia.com/) / `targa` | `tennis`: indoor `T1`, `T2`, `T3 AKTIA`, `T4`, `T5`; `ulkotennis`: outdoor `Targa 1`, `Targa 2`, `Grani 1`, `Grani 2`, `Grani 3` | 60, 90, 120, 150, 180 minutes in the observed feed | 2026-09-22–2026-10-06 (+14 days) |
 
-These durations and horizons are observations, not fixed availability rules. Each response supplies current durations and limits. Only explicit offers are returned; adjacent offers are never combined. Use “Kaikki” in the finder to show durations beyond its 60/90/120-minute shortcuts. Watches already accept other supported durations.
+Each response supplies current durations and booking limits. Use “Kaikki” in the finder to show durations beyond its 60/90/120-minute shortcuts.
 
-Laajasalo's [official site](https://laajasalontennishallit.fi/) confirms six indoor and four outdoor tennis courts. Both public sport calendars are fetched independently, excluding `Pallotykki` and not fetching padel, badminton, or gym calendars. If one group fails, only verified slots survive with `partial` status, including when that successful group is empty. Watches do not match partial results. If both fail the venue reports an error. Both groups' successful windows are intersected.
+Laajasalo has six indoor and four outdoor tennis courts. The adapter checks both tennis calendars independently. If one fails, the finder shows the other group's confirmed slots with a partial availability warning. If both fail, the finder displays an error. [Laajasalon Tennishallit](https://laajasalontennishallit.fi/)
 
-Laajasalo's [winter indoor tariff](https://laajasalontennishallit.fi/sisatennis-hinnasto/) publishes prices varying by day and starting time (12–28 euros in the winter table), and its [outdoor tariff](https://laajasalontennishallit.fi/ulkotennis-hinnasto/) distinguishes clay and hard courts. These tariff tables are not confirmed slot quotes, and the public booking calendar exposes no prices. Slot prices remain unknown; no tariff multiplication or special-rate assumption is made. Exact booking URLs retain tenant, court ID, Helsinki start time, and offered duration. Anonymous visitors reach play.fi login; authenticated return navigation and final booking remain untested.
+On 30 November 2026, Laajasalo's indoor booking calendar displayed per-slot prices, including €24 for a 90-minute offer and €7 for a half-hour offer on 1 December. Each booking link retains the tenant, court ID, Helsinki start time, and offered duration. Anonymous visitors reach play.fi login.
 
 Grani's [indoor court page](https://granitennis.fi/fi/kentat/sisakentat/) and [club description](https://granitennis.fi/fi/grani-tennis-ry/seuran-esittely/) confirm the five indoor Targa courts. The [outdoor page](https://granitennis.fi/fi/kentat/ulkokentat/) links to this Cintoia account and covers both Targa's courts in Ymmersta, Espoo, and Grani's three courts on Asematie in Kauniainen. The calendar also explicitly identifies these separate locations. Its street number differs from the club page (24 versus 26), so no unverified street address is added to the app.
 
@@ -106,6 +108,6 @@ Targa's metadata uses the generic `tennis` category for its confirmed indoor cou
 
 Fresh anonymous browsers verified `_rcat=tennis` and `_rcat=ulkotennis` open the correct active Targa category. These are calendar links: users must reselect date, court, and time. No unsupported slot parameters are invented.
 
-Verification: 48 deterministic tests; 26 Chromium mobile/desktop tests including accessibility scans and a 320px new-venue selection/watch handoff check; typecheck, lint, and production build. Live horizon checks passed all nine venues for tomorrow, the last date, and rejection of the following date. At about 15:03 UTC the new adapters returned 78 Laajasalo offers and 651 Targa offers for 23 September (counts change with bookings). Visible calendar comparisons independently confirmed indoor and outdoor offers at both venues. Sanitized source fixtures are historical test data, never a fallback. Ignored `.artifacts/` files hold timestamped evidence and screenshots.
+September verification included mobile and desktop Chromium, accessibility scans, and live horizon checks for all nine venues. At about 15:03 UTC the new adapters returned 78 Laajasalo offers and 651 Targa offers for 23 September. Visible calendar comparisons confirmed indoor and outdoor offers at both venues. The sanitized fixtures record that historical data.
 
 The live production-build API check passed all nine providers and boundaries. Booking destinations passed for all nine venues; live screenshots at 1440, 768, 390, and 320 pixels had no horizontal page overflow or JavaScript page errors. Individual new-venue cards were visually inspected at 320 pixels.

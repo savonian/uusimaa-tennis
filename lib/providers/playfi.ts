@@ -40,9 +40,8 @@ export function parsePlayFi(html: string, venue: Venue, date: string, fetchedAt:
   if ($("#bookingcalform-p_laji").val() !== config.sport) throw new ProviderError("response_changed", "Wrong play.fi venue calendar");
   const slots: CourtSlot[] = [];
   const seen = new Set<string>();
-  // Laajasalo also publishes bookable half hours. Plain short cells without an
-  // anchor (e.g. T1/T2 at closing time) are not offered for online booking.
-  $(venue.id === "laajasalo" ? ".booking-table td.s-avail, .booking-table td.s-avail-short:has(a)" : ".booking-table td.s-avail").each((_, element) => {
+  // A short cell at closing time can be displayed without a bookable offer.
+  $(".booking-table td.s-avail, .booking-table td.s-avail-short:has(a)").each((_, element) => {
     const anchor = $(element).find("a");
     const href = anchor.attr("href");
     if (!href) throw new ProviderError("response_changed", "Available cell has no booking link");
@@ -62,10 +61,16 @@ export function parsePlayFi(html: string, venue: Venue, date: string, fetchedAt:
     const id = `${venue.id}:${courtId}:${start}:${durationMinutes}`;
     if (seen.has(id)) return;
     seen.add(id);
-    slots.push({ id, provider: "playfi", venueId: venue.id, venueName: venue.name, courtId, courtName, start, end, durationMinutes, indoor: venue.id === "laajasalo" ? config.sport === "1" : !courtName.startsWith("U"), bookingUrl: url.href, bookingLinkKind: "slot", fetchedAt });
+    const priceLabel = anchor.next("span").text().trim();
+    const quote = /^(\d+(?:[,.]\d{1,2})?)\s*€(?:\s*\((\d+)\s*min\))?$/.exec(priceLabel);
+    const price = quote && (!quote[2] || Number(quote[2]) === durationMinutes)
+      ? Number(quote[1].replace(",", ".")) : undefined;
+    slots.push({ id, provider: "playfi", venueId: venue.id, venueName: venue.name, courtId, courtName, start, end, durationMinutes, ...(price !== undefined ? { price, currency: "EUR" as const } : {}), indoor: venue.id === "laajasalo" ? config.sport === "1" : !courtName.startsWith("U"), bookingUrl: url.href, bookingLinkKind: "slot", fetchedAt });
   });
-  // An empty result requires a recognizable table with explicit booked/closed cells.
-  if (!slots.length && !$(".booking-table td.s-booked, .booking-table td.s-not-avail").length) throw new ProviderError("response_changed", "Unrecognized empty calendar");
+  if (!slots.length && !$(".booking-table td.s-booked, .booking-table td.s-not-avail").length) {
+    const noOpeningHours = $(".booking-table p").toArray().some(p => $(p).text().trim() === "Ei aukioloaikaa valitulle päivälle.");
+    if (!noOpeningHours) throw new ProviderError("response_changed", "Unrecognized empty calendar");
+  }
   return slots;
 }
 export class PlayFiProvider implements AvailabilityProvider {

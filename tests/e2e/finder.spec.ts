@@ -8,7 +8,7 @@ import AxeBuilder from "@axe-core/playwright";
 const read = (name: string) => readFileSync(`${process.cwd()}/tests/fixtures/${name}`, "utf8");
 const json = (name: string) => JSON.parse(read(name));
 const stamp = "2026-09-12T10:00:00.000Z";
-async function setup(page: Page, mode: "ok" | "failure" | "partial" | "empty" | "horizon" | "partial-empty" = "ok") {
+async function setup(page: Page, mode: "ok" | "failure" | "partial" | "empty" | "horizon" | "partial-empty" = "ok", venueIds?: string) {
   let delay = 0;
   await page.clock.install({ time: new Date(stamp) });
   await page.route("**/api/availability?**", async route => {
@@ -24,7 +24,9 @@ async function setup(page: Page, mode: "ok" | "failure" | "partial" | "empty" | 
     if (status === "error") slots = [];
     await route.fulfill({ json: { slots, providers: [{ venueId: id, provider: venue.provider, status, fetchedAt: status === "error" ? null : stamp, ...(status !== "ok" ? { error: { code: mode === "horizon" ? "unsupported_range" : "network_error" } } : {}), ...(mode === "horizon" ? { bookingWindow: { firstDate: "2026-09-12", lastDate: "2026-09-27" } } : {}) }], partial: status !== "ok" } });
   });
-  await page.goto(`/?date=${mode === "horizon" ? "2026-09-28" : "2026-09-12"}&startTime=17:00&endTime=21:00`);
+  const params = new URLSearchParams({ date: mode === "horizon" ? "2026-09-28" : "2026-09-12", startTime: "17:00", endTime: "21:00" });
+  if (venueIds !== undefined) params.set("venueIds", venueIds);
+  await page.goto(`/?${params}`);
   return { delayResponses: () => { delay = 600; } };
 }
 test("real-response fixture results, time filters, duration, venue selection and share URL", async ({ page }) => {
@@ -49,6 +51,54 @@ test("provider failure is not a no-availability result and other venues remain b
   await expect(rose).toContainText("Saatavuutta ei juuri nyt voitu tarkistaa");
   await expect(rose).not.toContainText("Ei vapaita vuoroja");
   await expect(page.getByRole("article", { name: "Smash Center" }).locator(".book-button").first()).toBeVisible();
+});
+test("returning visitors with the previous all-club default see new clubs", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("kentälle:venues", JSON.stringify(["tennispuisto", "rosegarden", "martinmaki", "cherry", "smash", "olari", "esport"]));
+  });
+  await setup(page);
+  await expect(page.getByRole("checkbox", { name: /Laajasalon Tennishallit/ })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: /Grani Tennis/ })).toBeChecked();
+});
+test("a shared club filter loads only those clubs, including without AbortSignal.any", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(AbortSignal, "any", { value: undefined }));
+  const requested: string[] = [];
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/availability") requested.push(url.searchParams.get("venueIds")!);
+  });
+  await setup(page, "ok", "tennispuisto");
+  await expect(page.getByRole("article", { name: "Tapiolan Tennispuisto" }).locator(".book-button").first()).toBeVisible();
+  expect(requested).toEqual(["tennispuisto"]);
+  await page.getByRole("checkbox", { name: /Smash Center/ }).check();
+  await expect(page.getByRole("article", { name: "Smash Center" }).locator(".book-button").first()).toBeVisible();
+  expect(requested).toEqual(["tennispuisto", "smash"]);
+});
+test("switching date ignores a late response from the previous day's refresh", async ({ page }) => {
+  await setup(page, "ok", "tennispuisto");
+  const park = page.getByRole("article", { name: "Tapiolan Tennispuisto" });
+  await expect(park.locator(".book-button").first()).toBeVisible();
+  let release!: () => void;
+  const waitForRelease = new Promise<void>(resolve => { release = resolve; });
+  let start!: () => void;
+  const oldRequestStarted = new Promise<void>(resolve => { start = resolve; });
+  let finish!: () => void;
+  const oldResponseFinished = new Promise<void>(resolve => { finish = resolve; });
+  await page.route("**/api/availability?**", async route => {
+    const oldDay = new URL(route.request().url()).searchParams.get("date") === "2026-09-12";
+    if (oldDay) { start(); await waitForRelease; }
+    await route.fulfill({ json: { slots: [], providers: [{ venueId: "tennispuisto", provider: "cintoia", status: oldDay ? "error" : "ok", fetchedAt: null }] } });
+    if (oldDay) finish();
+  });
+  const refresh = page.getByRole("button", { name: "Päivitä saatavuus" });
+  await refresh.click();
+  await oldRequestStarted;
+  await page.getByLabel("Päivä", { exact: true }).fill("2026-09-13");
+  await expect(park).toContainText("Ei vapaita vuoroja valitulla aikavälillä ja kestolla.");
+  release();
+  await oldResponseFinished;
+  await expect(refresh).toBeEnabled();
+  await expect(park).not.toContainText("Tarkistus epäonnistui");
 });
 test("partial court group results are marked explicitly", async ({ page }) => {
   await setup(page, "partial");
@@ -75,7 +125,7 @@ test("responsive page has no horizontal overflow and booking links remain access
   await page.screenshot({ path: `.artifacts/test-${test.info().project.name}.png`, fullPage: true });
 });
 
-test("new venues remain selectable on narrow screens and pass into watch creation", async ({ page }) => {
+test("new venues remain selectable on narrow screens and are included in the share URL", async ({ page }) => {
   await setup(page);
   await page.setViewportSize({ width: 320, height: 844 });
   for (const name of ["Laajasalon Tennishallit", "Grani Tennis / Targa Arena"]) {
@@ -86,9 +136,10 @@ test("new venues remain selectable on narrow screens and pass into watch creatio
     await expect(page.getByRole("article", { name, exact: true })).toHaveCount(0);
     await checkbox.check();
   }
-  const watchLink = page.getByRole("link", { name: /Luo hakuvahti tästä hausta/ });
-  await expect(watchLink).toHaveAttribute("href", /laajasalo/);
-  await expect(watchLink).toHaveAttribute("href", /targa/);
+  await expect(page).toHaveURL(url => {
+    const selected = url.searchParams.get("venueIds")?.split(",") ?? [];
+    return selected.includes("laajasalo") && selected.includes("targa");
+  });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: `.artifacts/new-venues-${test.info().project.name}.png`, fullPage: true });
 });
