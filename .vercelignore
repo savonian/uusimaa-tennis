@@ -4,3 +4,10 @@ playwright-report/
 coverage/
 .env*
 *.tsbuildinfo
+docs/
+.github/
+supabase/
+*.md
+*.pdf
+*.pptx
+*.ipynb

@@ -27,6 +27,11 @@
 .DS_Store
 *.pem
 
+# Local documents kept alongside the checkout
+/*.pdf
+/*.pptx
+/*.ipynb
+
 # debug
 npm-debug.log*
 yarn-debug.log*

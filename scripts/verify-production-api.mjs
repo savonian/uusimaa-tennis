@@ -22,7 +22,10 @@ for (const provider of all.providers) {
   assert.equal(provider.status, "ok");
   assert.ok(provider.bookingWindow);
   const { venueId, bookingWindow } = provider;
-  assert.ok(all.slots.some(slot => slot.venueId === venueId), `${venueId}: no live slots for comparison`);
+  // A successful calendar can be fully booked. For tomorrow's full-day query,
+  // every offer counted by the adapter should reach the public response.
+  const tomorrowSlots = all.slots.filter(slot => slot.venueId === venueId).length;
+  assert.equal(tomorrowSlots, provider.totalSlots, `${venueId}: published offer count`);
   const last = await get(`date=${bookingWindow.lastDate}&venueIds=${venueId}`);
   assert.equal(last.providers[0].status, "ok", JSON.stringify(last.providers));
   const next = addDays(bookingWindow.lastDate, 1);
@@ -34,7 +37,7 @@ for (const provider of all.providers) {
   } else {
     await get(`date=${next}&venueIds=${venueId}`, 400);
   }
-  evidence.push({ venueId, bookingWindow, tomorrowSlots: all.slots.filter(slot => slot.venueId === venueId).length, lastDaySlots: last.slots.length, beyondWindowRejected: true });
+  evidence.push({ venueId, bookingWindow, tomorrowSlots, lastDaySlots: last.slots.length, beyondWindowRejected: true });
 }
 for (const query of ["date=2026-02-30", "venueIds=unknown", "startTime=21:00&endTime=17:00", `date=${addDays(today, 31)}`]) await get(query, 400);
 const empty = await get(`date=${tomorrow}&venueIds=`);

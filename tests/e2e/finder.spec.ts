@@ -41,9 +41,15 @@ test("real-response fixture results, time filters, duration, venue selection and
   await expect(park.locator(".slot-time").first()).toHaveText("18:00–20:00");
   await page.getByRole("checkbox", { name: /Tapiolan Tennispuisto/ }).uncheck();
   await expect(park).toHaveCount(0);
+  const order = page.getByRole("combobox", { name: "Järjestä vuorot" });
+  await order.selectOption("price");
+  await expect(page).toHaveURL(url => url.searchParams.get("sort") === "price");
   await page.reload();
+  await expect(order).toHaveValue("price");
   await expect(page.getByRole("checkbox", { name: /Tapiolan Tennispuisto/ })).not.toBeChecked();
   await expect(page.getByRole("button", { name: "2 h", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await order.selectOption("earliest");
+  await expect(page).toHaveURL(url => !url.searchParams.has("sort"));
 });
 test("provider failure is not a no-availability result and other venues remain bookable", async ({ page }) => {
   await setup(page, "failure");
