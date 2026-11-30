@@ -3,7 +3,7 @@ import { helsinkiDate, helsinkiTime } from '../time';
 export type Delivery = { outcome: 'sent' | 'retry' | 'failed' | 'unknown'; messageId?: string; retrySeconds?: number };
 export interface NotificationAdapter { send(destination: string, slot: CourtSlot): Promise<Delivery> }
 export function notificationText(s: CourtSlot) {
-  return `${s.venueName} — ${s.courtName}\n${helsinkiDate(new Date(s.start))} ${helsinkiTime(s.start)}–${helsinkiTime(s.end)} (Europe/Helsinki)\n${s.durationMinutes} min · ${s.price === undefined ? 'price unavailable' : `${s.price.toFixed(2)} EUR total (observed)`}\nChecked: ${helsinkiDate(new Date(s.fetchedAt))} ${helsinkiTime(s.fetchedAt)} Europe/Helsinki\n${s.bookingUrl}\nThe court is not reserved. Confirm availability and final price with the provider.`;
+  return `${s.venueName}, ${s.courtName}\n${helsinkiDate(new Date(s.start))} ${helsinkiTime(s.start)}–${helsinkiTime(s.end)} (Europe/Helsinki)\n${s.durationMinutes} min, ${s.price === undefined ? 'price unavailable' : `${s.price.toFixed(2)} EUR total (observed)`}\nChecked: ${helsinkiDate(new Date(s.fetchedAt))} ${helsinkiTime(s.fetchedAt)} Europe/Helsinki\n${s.bookingUrl}\nThe court is not reserved. Confirm availability and final price with the provider.`;
 }
 export class TelegramAdapter implements NotificationAdapter {
   constructor(private token: string, private transport: typeof fetch = fetch) {}

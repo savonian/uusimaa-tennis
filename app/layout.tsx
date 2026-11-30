@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 export const metadata: Metadata = {
-  title: "Kentälle — Vapaat tenniskentät Uudellamaalla",
+  title: "Kentälle | Vapaat tenniskentät Uudellamaalla",
   description: "Löydä vapaa tenniskenttä. Vertaa Uudenmaan hallien vapaita aikoja ja hintoja yhdessä paikassa ja varaa suoraan hallilta.",
   applicationName: "Kentälle",
 };

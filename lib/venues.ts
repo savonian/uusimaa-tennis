@@ -1,12 +1,12 @@
 import type { Venue } from "./domain";
 export const venues: Venue[] = [
-  { id: "tennispuisto", name: "Tapiolan Tennispuisto", city: "Espoo · Tapiola", provider: "cintoia", bookingUrl: "https://tennispuisto.cintoia.com/" },
-  { id: "rosegarden", name: "Rosegarden", city: "Espoo · Laajalahti", provider: "cintoia", bookingUrl: "https://rosegarden.cintoia.com/" },
-  { id: "martinmaki", name: "Martinmäen Tenniskeskus", city: "Espoo · Martinmäki", provider: "cintoia", bookingUrl: "https://evs.feel.cintoia.com/" },
-  { id: "cherry", name: "Cherry Arena", city: "Espoo · Martinmäki", provider: "cintoia", bookingUrl: "https://evs.feel.cintoia.com/" },
-  { id: "smash", name: "Smash Center", city: "Helsinki · Myllypuro", provider: "playfi", bookingUrl: "https://play.fi/smashcenter/booking/booking-calendar?BookingCalForm%5Bp_laji%5D=1" },
-  { id: "olari", name: "Smash Olari", city: "Espoo · Olari", provider: "playfi", bookingUrl: "https://play.fi/smashcenter/booking/booking-calendar?BookingCalForm%5Bp_laji%5D=7" },
-  { id: "esport", name: "Esport Center", city: "Espoo · Niittykumpu", provider: "esport", bookingUrl: "https://varaus.esportcenter.fi/varaus/index.php?func=mod_rc_v2&pageId=3" },
+  { id: "tennispuisto", name: "Tapiolan Tennispuisto", city: "Espoo, Tapiola", provider: "cintoia", bookingUrl: "https://tennispuisto.cintoia.com/" },
+  { id: "rosegarden", name: "Rosegarden", city: "Espoo, Laajalahti", provider: "cintoia", bookingUrl: "https://rosegarden.cintoia.com/" },
+  { id: "martinmaki", name: "Martinmäen Tenniskeskus", city: "Espoo, Martinmäki", provider: "cintoia", bookingUrl: "https://evs.feel.cintoia.com/" },
+  { id: "cherry", name: "Cherry Arena", city: "Espoo, Martinmäki", provider: "cintoia", bookingUrl: "https://evs.feel.cintoia.com/" },
+  { id: "smash", name: "Smash Center", city: "Helsinki, Myllypuro", provider: "playfi", bookingUrl: "https://play.fi/smashcenter/booking/booking-calendar?BookingCalForm%5Bp_laji%5D=1" },
+  { id: "olari", name: "Smash Olari", city: "Espoo, Olari", provider: "playfi", bookingUrl: "https://play.fi/smashcenter/booking/booking-calendar?BookingCalForm%5Bp_laji%5D=7" },
+  { id: "esport", name: "Esport Center", city: "Espoo, Niittykumpu", provider: "esport", bookingUrl: "https://varaus.esportcenter.fi/varaus/index.php?func=mod_rc_v2&pageId=3" },
 ];
 export const cintoiaAccounts: Record<string, string> = {
   tennispuisto: "tennispuisto-rTVILEOT",
