@@ -5,7 +5,8 @@ test('watch action retains search and mobile page remains usable without configu
  const link=page.getByRole('link',{name:/Luo hakuvahti tästä hausta/}); await expect(link).toHaveAttribute('href',/duration=90/);
  await expect(page.getByRole('link',{name:/Hakuvahdit/})).toBeVisible();
  await link.click(); await expect(page.getByRole('heading',{name:'Hakuvahdit',exact:true})).toBeVisible();
- await expect(page.getByRole('button',{name:'Jatka Telegramilla'})).toBeVisible();
+ await expect(page.getByRole('heading', { name: '1. Jatka Telegramilla' })).toBeVisible();
+ await expect(page.getByText('Telegram-kirjautumista ei ole vielä määritetty.', { exact: true })).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
 });
 test('unauthenticated worker, webhook and watch access are rejected',async({request})=>{
