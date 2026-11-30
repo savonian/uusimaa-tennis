@@ -1,6 +1,6 @@
 # Maintaining the booking providers
 
-Kentälle reads nine venues through three anonymous public booking services. Each adapter returns a venue result with a status, an observation time, and the court offers it could confirm. A visitor completes the booking with the venue. [Venue registry](../lib/venues.ts) · [Result types](../lib/domain.ts)
+Kentälle reads nine venues through three anonymous public booking services. Each adapter returns a venue result with a status, an observation time, and the court offers it could confirm. A visitor completes the booking with the venue. [Venue registry](../lib/venues.ts) | [Result types](../lib/domain.ts)
 
 | Venue ID | Public calendar | Court groups |
 | --- | --- | --- |
@@ -16,7 +16,7 @@ Kentälle reads nine venues through three anonymous public booking services. Eac
 
 ## Booking windows and incomplete results
 
-The application accepts Helsinki dates from today through 30 days ahead. Each provider supplies its own inclusive booking window. For a search outside that window, the API returns `unsupported_range` with the known dates. A group that silently returns a different day inside the window fails validation. [Date handling](../lib/time.ts) · [Search and aggregation](../lib/availability.ts)
+The application accepts Helsinki dates from today through 30 days ahead. Each provider supplies its own inclusive booking window. For a search outside that window, the API returns `unsupported_range` with the known dates. A group that silently returns a different day inside the window fails validation. [Date handling](../lib/time.ts) | [Search and aggregation](../lib/availability.ts)
 
 | Venue status | What the finder can show |
 | --- | --- |
@@ -65,4 +65,4 @@ npm run test:live:html -- esport 4
 
 Venue/date results cache for 30 seconds, including failures. Cintoia caches configuration for five minutes and valid court metadata for one hour. A short cache shares even an empty metadata reply for one minute. The date index and daily feeds cache for 30 seconds. Concurrent requests with the same key share work within one server process. [Cache implementation](../lib/cache.ts)
 
-Each provider request has a 12-second timeout and a 4 MB body limit. Cintoia runs up to three venue operations concurrently, play.fi and Esport each run up to two calendar-group requests. Each limiter queues up to 16 operations for up to 15 seconds. Independent instances have separate caches and budgets. [Bounded HTTP transport](../lib/providers/http.ts) · [Public API request budget](../lib/request-limit.ts)
+Each provider request has a 12-second timeout and a 4 MB body limit. Cintoia runs up to three venue operations concurrently, play.fi and Esport each run up to two calendar-group requests. Each limiter queues up to 16 operations for up to 15 seconds. Independent instances have separate caches and budgets. [Bounded HTTP transport](../lib/providers/http.ts) | [Public API request budget](../lib/request-limit.ts)

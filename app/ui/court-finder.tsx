@@ -307,7 +307,7 @@ export default function CourtFinder() {
               try {
                 if (navigator.share) {
                   await navigator.share({
-                    title: "Kentälle — vapaat tenniskentät",
+                    title: "Vapaat tenniskentät Kentälle-palvelussa",
                     url: window.location.href,
                   });
                 } else {
@@ -405,7 +405,6 @@ export default function CourtFinder() {
                     ))}
                   </select>
                 </label>
-                <span className="time-dash">—</span>
                 <label className="field">
                   Viimeistään
                   <select
@@ -466,12 +465,12 @@ export default function CourtFinder() {
                     </span>
                     <span className="venue-count">
                       {results[v.id]?.status.status === "error"
-                        ? "—"
+                        ? "?"
                         : results[v.id]
                           ? filtered[v.id]?.length || 0
                           : selected.includes(v.id)
                             ? "…"
-                            : "—"}
+                            : ""}
                     </span>
                   </label>
                 ))}
@@ -519,9 +518,8 @@ export default function CourtFinder() {
             </div>
             <div className="results-toolbar">
               <span>
-                {search?.startTime}–{search?.endTime} <span className="toolbar-dot">·</span>{" "}
-                {duration ? <Duration value={duration} /> : "Kaikki kestot"}
-                {loading && <span className="fetching"> · Tarkistetaan…</span>}
+                {search?.startTime}–{search?.endTime}, {duration ? <Duration value={duration} /> : "Kaikki kestot"}
+                {loading && <span className="fetching">, tarkistetaan…</span>}
               </span>
               <label>
                 Järjestys
@@ -773,7 +771,7 @@ function VenueCard({
         <p className="checked-at">
           Tarkistettu {helsinkiTime(result.status.fetchedAt)}{" "}
           <span>
-            · Hallin varauspalvelu <Arrow />
+            Hallin varauspalvelu <Arrow />
           </span>
         </p>
       )}
